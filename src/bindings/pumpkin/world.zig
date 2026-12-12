@@ -375,6 +375,13 @@ pub const Entity = enum(u32) {
         return abi.call(raw.@"[method]entity.get-head-yaw", f32, .{abi.borrow(self)});
     }
 
+    /// The direction the body faces, which can lag behind the head and movement yaw.
+    /// Entities that aren't living have no body rotation and return their yaw.
+    /// The server does not track it for players, so it is not meaningful for them.
+    pub fn getBodyYaw(self: Entity) f32 {
+        return abi.call(raw.@"[method]entity.get-body-yaw", f32, .{abi.borrow(self)});
+    }
+
     /// Waits for the asynchronous host call to finish.
     /// Consumes `world_ref`.
     pub fn teleport(self: Entity, pos: Position, world_ref: World) void {
@@ -2628,6 +2635,7 @@ const raw = struct {
     extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-yaw"(i32) f32;
     extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-pitch"(i32) f32;
     extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-head-yaw"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-body-yaw"(i32) f32;
     extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.teleport"(i32, f64, f64, f64, i32) void;
     extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.teleport"(i32) i32;
     extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.teleport-with-rotation"(i32, f64, f64, f64, f32, f32, i32) void;
