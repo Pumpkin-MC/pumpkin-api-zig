@@ -25,16 +25,16 @@ const NetTest = struct {
         .permission = "example-nettest:command.nettest",
         .default = .{ .op = .two },
         .run = run,
+        .then = &.{.literal("portable", .{ .run = runPortable })},
     }};
 
-    const tests = .{
+    const portable_tests = .{
         .{ "tcp ipv4: 100 KiB both ways, shutdown, EOF", tcpRoundTrip4 },
         .{ "tcp ipv6: 100 KiB both ways, shutdown, EOF", tcpRoundTrip6 },
         .{ "tcp: listening on port 0 picks a port", ephemeralPort },
         .{ "tcp: ready() only once data is there", streamReady },
         .{ "ready() turns false again once everything is read", readyClears },
         .{ "tcp: closed port refuses", connectionRefused },
-        .{ "tcp: connect timeout after 1s", connectTimeout },
         .{ "udp ipv4: datagrams both ways", udpRoundTrip4 },
         .{ "udp ipv6: datagrams both ways", udpRoundTrip6 },
         .{ "udp: datagram bigger than the buffer is cut", udpTruncation },
@@ -53,6 +53,14 @@ const NetTest = struct {
     };
 
     fn run(sender: cmd.Sender, _: pumpkin.Server, _: cmd.Args) cmd.Result {
+        return runTests(sender, portable_tests ++ .{.{ "tcp: connect timeout after 1s", connectTimeout }});
+    }
+
+    fn runPortable(sender: cmd.Sender, _: pumpkin.Server, _: cmd.Args) cmd.Result {
+        return runTests(sender, portable_tests);
+    }
+
+    fn runTests(sender: cmd.Sender, comptime tests: anytype) cmd.Result {
         var passed: i32 = 0;
         inline for (tests) |t| {
             if (t[1]()) |_| {
