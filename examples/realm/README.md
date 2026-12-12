@@ -42,5 +42,3 @@ Everything is in `plugins/data/example-realm/`. `config.toml` holds the currency
 | [`cheque.zig`](cheque.zig) | `item.build` with stored data, `item.held`, particles |
 | [`rush.zig`](rush.zig) | `tasks` with state, a boss bar, `http.sendJson` |
 | [`ledger.zig`](ledger.zig) | `net.listen` and IPC |
-
-The plugin plays no sounds, since `playSound` traps on the v0.1 host: the host can't turn the sound's name into the one it looks up.

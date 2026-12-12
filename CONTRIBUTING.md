@@ -12,7 +12,7 @@ git clone --recurse-submodules https://github.com/Pumpkin-MC/pumpkin-api-zig
 
 ```sh
 zig build        # builds the examples into zig-out/
-zig build test   # unit tests for the ABI layer, the helpers and the generator
+zig build test   # unit tests for the SDK and examples
 zig build check  # compiles every generated binding
 zig build gen    # regenerates src/bindings/
 ```
@@ -23,15 +23,15 @@ To try a change, copy the plugins from `zig-out/` into the `plugins` folder of a
 
 - `src/pumpkin.zig` is the package root and holds `register`, which exports a plugin.
 - `src/api/` holds the hand-written helpers: `cmd`, `msg`, `menu`, `item`, `prompt`, `http`, `net`, `config`, `store` and `tasks`.
-- `src/runtime/` holds the canonical ABI layer and the `std.Io` behind `pumpkin.io()`.
-- `src/bindings/` holds the generated bindings. Don't edit them by hand: change `tools/gen.zig` or the WIT and run `zig build gen`.
+- [zig-wasi-p3](https://github.com/MegalithOfficial/zig-wasi-p3) provides the ABI, WASI bindings, `std.Io` and WIT generator. Pumpkin schedules and cancels tasks in `src/api/tasks.zig`.
+- Run `zig build gen` after updating the WIT or the pinned generator. Commit the regenerated files in `src/bindings/` with the change.
 - `examples/` has one plugin per topic. `examples/nettest.zig` runs every networking path against a real server with `/nettest`.
 
 The README's [Working on the bindings](README.md#working-on-the-bindings) section explains where the WIT and WASI definitions come from.
 
 ## Plugin API versions
 
-The bindings target the v0.1 plugin API, which is frozen: Pumpkin won't change it, and bugs in it stay until v0.2. When the server misbehaves, check the host code in Pumpkin's `pumpkin-wasm-host-v0_1` crate before assuming the bindings are wrong. If a helper can work around the bug, do that and say so in a comment. If it can't, document the limitation.
+The bindings target only the v0.2 plugin API in `wit/v0.2`. Check the matching Pumpkin revision and its `pumpkin-wasm-host` implementation when investigating host behavior. If a helper can work around the bug, do that and say so in a comment. If it can't, document the limitation.
 
 ## Code style
 

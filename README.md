@@ -1,6 +1,8 @@
 # Pumpkin API for Zig
 
-This package provides Zig bindings for building Pumpkin plugins using WebAssembly (Wasm) components.
+Build WebAssembly components for Pumpkin with Zig. This branch targets only `pumpkin:plugin@0.2.0`. Match your server to the [WIT revision](wit) used by the bindings.
+
+[Migrating from v0.1 to v0.2](https://docs.pumpkinmc.org/plugin-dev/zig/migration)
 
 ## Requirements
 
@@ -9,10 +11,10 @@ This package provides Zig bindings for building Pumpkin plugins using WebAssembl
 
 ## Setup
 
-Add a release of the package to your project:
+Choose a release built against the v0.2 plugin API. The Zig package and the plugin API have separate version numbers.
 
 ```sh
-zig fetch --save git+https://github.com/Pumpkin-MC/pumpkin-api-zig#v0.2.1
+zig fetch --save "git+https://github.com/Pumpkin-MC/pumpkin-api-zig#<release-tag>"
 ```
 
 The [releases](https://github.com/Pumpkin-MC/pumpkin-api-zig/releases) list every version, and to update you run the command again with the new one. `main` contains unreleased changes. If you are working on the API itself, point the dependency at a local checkout instead:
@@ -90,7 +92,7 @@ const MyPlugin = struct {
     };
 
     pub const events = .{
-        .player_join_event = onJoin,
+        .player_join = onJoin,
     };
 
     pub const commands: []const cmd.Spec = &.{.{
@@ -104,7 +106,7 @@ const MyPlugin = struct {
         std.log.info("loaded", .{});
     }
 
-    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join_event)) void {
+    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join)) void {
         ev.join_message = msg.build(&.{
             .{ .text = "+ ", .color = .green, .bold = true },
             .{ .text = ev.player.getName(), .color = .yellow },
@@ -135,6 +137,7 @@ comptime {
 | [`https`](examples/https.zig) | HTTPS with `std.http.Client` |
 | [`tcp-server`](examples/tcp-server.zig) | A TCP server that bridges the chat, polled from a task |
 | [`udp`](examples/udp.zig) | Receiving and answering UDP datagrams |
+| [`async`](examples/async.zig) | Start host calls together and resume a task when results arrive |
 | [`tasks`](examples/tasks.zig) | Delayed and repeating tasks that carry a value |
 | [`items`](examples/items.zig) | Building, editing and recognizing items, and giving and taking them |
 | [`store`](examples/store.zig) | Data kept for every player in a file of its own |
@@ -142,12 +145,13 @@ comptime {
 | [`vault`](examples/vault.zig) | Personal storage with a page selector, usage indicators and configurable capacity |
 | [`realm`](examples/realm) | An economy built with every helper: shop, daily rewards, payments, cheques and coin rushes |
 | [`nettest`](examples/nettest.zig) | Runs every networking path with `/nettest` and reports each one |
+| [`wasitest`](examples/wasitest.zig) | Exercises the Preview 1 adapter, wasi-libc, async I/O and a 1 MiB benchmark |
 
 ## Working on the bindings
 
 ```sh
 git submodule update --init
-zig build test   # unit tests for the ABI layer and the generator
+zig build test   # unit tests for the SDK and examples
 zig build check  # compiles every generated binding
 zig build gen    # regenerates src/bindings/
 ```
@@ -156,8 +160,6 @@ zig build gen    # regenerates src/bindings/
 
 The Pumpkin bindings are generated from the `wit` submodule, [pumpkin-plugin-wit](https://github.com/Pumpkin-MC/pumpkin-plugin-wit).
 
-The WASI bindings come from `wasi/`. `wasi/world.wit` lists the WASI interfaces plugins get bindings for, currently `wasi:sockets` and what it depends on. Their definitions in `wasi/deps/` are fetched from the [wasi.dev](https://wasi.dev) registry with [`wkg`](https://github.com/bytecodealliance/wasm-pkg-tools), pinned in `wasi/wkg.lock`. To change them, edit `world.wit` and run `wkg fetch .` inside `wasi/`, then `zig build gen`. The WASI interfaces and everything derived from them in `src/bindings/wasi/` are © the Contributors to the WASI Specification, published by the WebAssembly Community Group under the W3C Community Contributor License Agreement, see [`wasi/LICENSE.md`](wasi/LICENSE.md).
-
-`adapter/wasi_snapshot_preview1.reactor.wasm` is the WASI preview 1 adapter from [Wasmtime](https://github.com/bytecodealliance/wasmtime) 48.0.2 (Apache-2.0 WITH LLVM-exception). Zig emits WASI preview 1, and the adapter maps it onto the preview 2 interfaces the server provides. The WASI version in `wasi/world.wit` has to stay the one the adapter imports.
+[zig-wasi-p3](https://github.com/MegalithOfficial/zig-wasi-p3) provides the WIT generator, WASI bindings and Preview 1 adapter. Zig fetches the revision pinned in `build.zig.zon` when you build a plugin.
 
 To make a release, set the new version in `build.zig.zon`, commit it and push a matching tag such as `v0.1.0`. The Release workflow checks that the tag and `build.zig.zon` agree, runs the tests, and publishes a GitHub release with the example plugins and the plugin API revision it was built against.
