@@ -46,6 +46,7 @@ pub const DataComponent = enum(u8) {
     additional_trade_cost,
     block_transformer,
     villager_food,
+    dispense_behavior,
     stored_enchantments,
     dye,
     dyed_color,

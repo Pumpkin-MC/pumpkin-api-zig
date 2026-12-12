@@ -16,8 +16,8 @@ const Hello = struct {
     };
 
     pub const events = .{
-        .player_join_event = onJoin,
-        .player_chat_event = .{ onChat, pumpkin.EventOptions{ .priority = .high } },
+        .player_join = onJoin,
+        .player_chat = .{ onChat, pumpkin.EventOptions{ .priority = .high } },
     };
 
     pub const commands: []const cmd.Spec = &.{.{
@@ -34,14 +34,14 @@ const Hello = struct {
         std.log.info("Hello from Zig, built with pumpkin-api-zig {s}!", .{pumpkin.version});
     }
 
-    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join_event)) void {
+    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join)) void {
         ev.join_message = msg.build(&.{
             .{ .text = "+ ", .color = .green, .bold = true },
             .{ .text = ev.player.getName(), .color = .yellow },
         });
     }
 
-    fn onChat(_: pumpkin.Server, ev: *pumpkin.EventData(.player_chat_event)) void {
+    fn onChat(_: pumpkin.Server, ev: *pumpkin.EventData(.player_chat)) void {
         if (std.mem.indexOf(u8, ev.message, "spoiler") != null) ev.cancelled = true;
     }
 

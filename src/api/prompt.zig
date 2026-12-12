@@ -9,12 +9,12 @@
 //!     });
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
+const abi = @import("p3").abi;
 const cmd = @import("cmd.zig");
 const msg = @import("msg.zig");
 const tasks = @import("tasks.zig");
 const pumpkin = @import("../pumpkin.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const wit = @import("wit");
 
 const Context = wit.context.Context;
 const Server = wit.server.Server;
@@ -192,8 +192,8 @@ pub fn listen(ctx: Context, options: Options) !void {
             .argument("choice", .{ .long = .{ 0, null } }, .{ .run = click }),
         } })},
     });
-    pumpkin.on(ctx, .player_chat_event, onChat, options.chat);
-    pumpkin.on(ctx, .player_leave_event, onLeave, .{});
+    pumpkin.on(ctx, .player_chat, onChat, options.chat);
+    pumpkin.on(ctx, .player_leave, onLeave, .{});
     server = ctx.getServer();
     server.keep();
     listening = true;
@@ -327,7 +327,7 @@ fn release(session: Session) void {
     }
 }
 
-fn onChat(srv: Server, ev: *pumpkin.EventData(.player_chat_event)) void {
+fn onChat(srv: Server, ev: *pumpkin.EventData(.player_chat)) void {
     const open = sessions.get(ev.player.getId()) orelse return;
     const text = ev.message;
 
@@ -375,6 +375,6 @@ fn click(sender: cmd.Sender, srv: Server, args: cmd.Args) cmd.Result {
     return cmd.ok(1);
 }
 
-fn onLeave(_: Server, ev: *pumpkin.EventData(.player_leave_event)) void {
+fn onLeave(_: Server, ev: *pumpkin.EventData(.player_leave)) void {
     end(ev.player, .left);
 }

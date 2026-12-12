@@ -16,19 +16,20 @@
 
 const std = @import("std");
 
-pub const abi = @import("runtime/abi.zig");
+pub const wasi = @import("p3").wasi;
+pub const abi = @import("p3").abi;
 pub const cmd = @import("api/cmd.zig");
 pub const msg = @import("api/msg.zig");
 pub const menu = @import("api/menu.zig");
 pub const http = @import("api/http.zig");
+pub const files = @import("api/files.zig");
 pub const net = @import("api/net.zig");
 pub const config = @import("api/config.zig");
 pub const tasks = @import("api/tasks.zig");
 pub const item = @import("api/item.zig");
 pub const store = @import("api/store.zig");
 pub const prompt = @import("api/prompt.zig");
-const runtime_io = @import("runtime/io.zig");
-const wit = @import("bindings/pumpkin.zig");
+const wit = @import("wit");
 
 pub const advancement = wit.advancement;
 pub const attributes = wit.attributes;
@@ -49,6 +50,7 @@ pub const entity_statuses = wit.entity_statuses;
 pub const entity_types = wit.entity_types;
 pub const event = wit.event;
 pub const forms = wit.forms;
+pub const gametest = wit.gametest;
 pub const game_events = wit.game_events;
 pub const game_rules = wit.game_rules;
 pub const gui = wit.gui;
@@ -105,7 +107,7 @@ pub const Metadata = struct {
 };
 
 /// The `std.Io` to pass to file and network calls.
-pub const io = runtime_io.current;
+pub const io = @import("p3").io;
 
 /// Plug this into `std_options.logFn` to route `std.log` to the server console.
 pub fn logFn(
@@ -131,36 +133,66 @@ pub const EventOptions = struct {
     blocking: bool = true,
 };
 
-pub fn EventData(comptime event_type: EventType) type {
-    return @FieldType(Event, @tagName(event_type));
+fn eventMethod(comptime prefix: []const u8, comptime kind: EventType) []const u8 {
+    comptime {
+        var name: []const u8 = prefix;
+        var parts = std.mem.tokenizeScalar(u8, @tagName(kind), '_');
+        while (parts.next()) |part| name = name ++ &[_]u8{std.ascii.toUpper(part[0])} ++ part[1..];
+        return name;
+    }
 }
 
-/// Registers `handler` for one kind of event. It gets the payload of exactly
-/// that event and may edit it in place, e.g. set `cancelled`.
+pub fn EventData(comptime kind: EventType) type {
+    const getter = @field(Event, eventMethod("get", kind));
+    return @FieldType(@typeInfo(@TypeOf(getter)).@"fn".return_type.?, "ok");
+}
+
+/// Registers a typed event handler. Only blocking handlers can change the event.
 pub fn on(
     ctx: Context,
     comptime event_type: EventType,
     comptime handler: fn (Server, *EventData(event_type)) void,
     options: EventOptions,
 ) void {
-    const tag = comptime std.meta.stringToEnum(std.meta.Tag(Event), @tagName(event_type)).?;
     const glue = struct {
-        // Only this event's payload gets lifted. Going through the whole
-        // `Event` union would compile code for every event there is.
-        fn dispatch(srv: Server, in: [*]const u8, out: [*]u8) void {
-            if (abi.loadTag(Event, in) != tag) {
-                @memcpy(out[0..abi.sizeOf(Event)], in[0..abi.sizeOf(Event)]);
-                return;
-            }
-            var data = abi.loadCase(Event, tag, in);
-            handler(srv, &data);
-            abi.storeCase(Event, tag, data, out);
+        fn dispatch(srv: Server, ev: Event, comptime blocking: bool) void {
+            var data = switch (@field(Event, eventMethod("get", event_type))(ev)) {
+                .ok => |payload| payload,
+                .err => return std.log.err("Cannot read {t}", .{event_type}),
+            };
+            if (blocking and @hasField(@TypeOf(data), "player")) {
+                const original: ?Player = data.player;
+                handler(srv, &data);
+                refreshPlayer(&data, original, ev, @field(Event, eventMethod("get", event_type))) catch
+                    return std.log.err("Cannot refresh {t}", .{event_type});
+            } else handler(srv, &data);
+            if (blocking and @field(Event, eventMethod("set", event_type))(ev, data) == .err)
+                std.log.err("Cannot update {t}", .{event_type});
+        }
+
+        fn write(srv: Server, ev: Event) void {
+            dispatch(srv, ev, true);
+        }
+
+        fn read(srv: Server, ev: Event) void {
+            dispatch(srv, ev, false);
         }
     };
-    ctx.registerEvent(handlerId(&glue.dispatch), event_type, options.priority, options.blocking);
+    const callback: *const EventDispatch = if (options.blocking) &glue.write else &glue.read;
+    ctx.registerEvent(handlerId(callback), event_type, options.priority, options.blocking);
 }
 
-const EventDispatch = fn (Server, in: [*]const u8, out: [*]u8) void;
+// The setter consumes the payload. Refresh only a retained, unchanged
+// player so the plugin keeps its handle without losing edits to other fields.
+fn refreshPlayer(data: anytype, original: anytype, ev: anytype, comptime read: anytype) error{Unavailable}!void {
+    const value = original orelse return;
+    if (data.player != value or abi.isTracked(@TypeOf(value), value)) return;
+    const fresh = read(ev);
+    if (fresh == .err) return error.Unavailable;
+    data.player = fresh.ok.player;
+}
+
+const EventDispatch = fn (Server, Event) void;
 
 pub const CommandHandler = fn (CommandSender, Server, ConsumedArgs) CommandResult;
 pub const SuggestionHandler = fn (CommandSender, Server, command.SuggestionRequest) command.CommandSuggestions;
@@ -212,7 +244,7 @@ fn registerEvents(comptime Plugin: type, ctx: Context) void {
 /// Exports the plugin world for `Plugin`. Call it from a `comptime` block.
 ///
 /// `Plugin` needs a `pub const metadata: Metadata` and can have any of
-///   pub const events = .{ .player_join_event = onJoin, ... }
+///   pub const events = .{ .player_join = onJoin, ... }
 ///   pub const commands: []const cmd.Spec = &.{ ... }
 ///   pub fn onLoad(ctx: Context) !void
 ///   pub fn onUnload(ctx: Context) !void
@@ -220,6 +252,7 @@ fn registerEvents(comptime Plugin: type, ctx: Context) void {
 ///
 /// Events and commands are registered before `onLoad` runs.
 pub fn register(comptime Plugin: type) void {
+    if (@import("builtin").cpu.arch == .wasm32) @import("p3").preview1.register();
     if (@hasDecl(Plugin, "commands")) {
         @setEvalBranchQuota(100_000);
         const specs: []const cmd.Spec = Plugin.commands;
@@ -231,6 +264,10 @@ pub fn register(comptime Plugin: type) void {
         }
     }
     const glue = struct {
+        // Pumpkin releases the scheduler's server resource at task.return.
+        // Use a separate server reference for continuations after that point.
+        var task_server: ?Server = null;
+
         fn initPlugin() void {
             plugin_name = Plugin.metadata.name;
         }
@@ -248,15 +285,25 @@ pub fn register(comptime Plugin: type) void {
         }
 
         fn onLoad(ctx: Context) abi.Result(void, []const u8) {
+            if (@import("builtin").link_libc and @import("builtin").os.tag == .wasi) @import("p3").preview1.initLibc();
             if (@hasDecl(Plugin, "events")) registerEvents(Plugin, ctx);
             if (@hasDecl(Plugin, "commands")) {
                 const specs: []const cmd.Spec = Plugin.commands;
                 for (specs) |spec| cmd.register(ctx, spec) catch |err| return .{ .err = @errorName(err) };
             }
-            return lifecycle("onLoad", ctx);
+            const result = lifecycle("onLoad", ctx);
+            if (result == .ok) {
+                task_server = ctx.getServer();
+                task_server.?.keep();
+            }
+            return result;
         }
 
         fn onUnload(ctx: Context) abi.Result(void, []const u8) {
+            defer if (task_server) |value| {
+                value.deinit();
+                task_server = null;
+            };
             defer tasks.cancelAll();
             defer store.flushAll();
             defer net.closeAll();
@@ -270,24 +317,28 @@ pub fn register(comptime Plugin: type) void {
             return .ok;
         }
 
-        // Written by hand instead of going through `exports.handleEvent`, see `on`.
-        fn handleEvent(raw_args: i32) callconv(.c) i32 {
-            const Args = struct { u32, Server, Event };
-            comptime std.debug.assert(abi.passedInMemory(Args));
-
-            abi.beginCall();
-            const args: [*]const u8 = @ptrFromInt(@as(u32, @bitCast(raw_args)));
-            const id = abi.load(u32, args + abi.offsetOf(Args, 0));
-            const srv = abi.load(Server, args + abi.offsetOf(Args, 1));
-            const out = abi.alloc(Event);
-
-            handlerFromId(EventDispatch, id)(srv, args + abi.offsetOf(Args, 2), out);
-            abi.releaseHandles();
-            return @bitCast(@as(u32, @intFromPtr(out)));
+        fn handleEvent(id: u32, srv: Server, ev: abi.Borrowed(Event)) void {
+            handlerFromId(EventDispatch, id)(srv, ev.handle);
         }
 
-        fn postHandleEvent(_: i32) callconv(.c) void {
-            abi.endCall();
+        fn invokeVoid(callback: gametest.VoidCallbackId) void {
+            handlerFromId(fn () void, callback.id)();
+        }
+
+        fn invokeTest(callback: gametest.TestCallbackId, value: gametest.Test) void {
+            handlerFromId(fn (gametest.Test) void, callback.id)(value);
+        }
+
+        fn invokeAsyncTest(callback: gametest.AsyncTestCallbackId, value: gametest.Test) void {
+            handlerFromId(fn (gametest.Test) void, callback.id)(value);
+        }
+
+        fn invokeBlockPredicate(callback: gametest.BlockPredicateCallbackId, block: gametest.BlockPermutation) bool {
+            return handlerFromId(fn (gametest.BlockPermutation) bool, callback.id)(block);
+        }
+
+        fn invokeEntityPredicate(callback: gametest.EntityPredicateCallbackId, mob: abi.Borrowed(Entity)) bool {
+            return handlerFromId(fn (Entity) bool, callback.id)(mob.handle);
         }
 
         fn handleCommand(id: u32, sender: CommandSender, srv: Server, args: ConsumedArgs) CommandResult {
@@ -303,7 +354,8 @@ pub fn register(comptime Plugin: type) void {
             return handlerFromId(SuggestionHandler, id)(sender, srv, request);
         }
 
-        fn handleTask(id: u32, srv: Server) void {
+        fn handleTask(id: u32, _: Server) void {
+            const srv = task_server orelse return;
             if (id & tasks.id_bit != 0) return tasks.dispatch(id, srv);
             handlerFromId(TaskHandler, id)(srv);
         }
@@ -343,11 +395,15 @@ pub fn register(comptime Plugin: type) void {
     exports.getMetadata(glue.getMetadata);
     exports.onLoad(glue.onLoad);
     exports.onUnload(glue.onUnload);
-    @export(&glue.handleEvent, .{ .name = "handle-event" });
-    @export(&glue.postHandleEvent, .{ .name = "cabi_post_handle-event" });
+    exports.handleEvent(glue.handleEvent);
+    exports.invokeVoid(glue.invokeVoid);
+    exports.invokeTest(glue.invokeTest);
+    exports.invokeAsyncTest(glue.invokeAsyncTest);
+    exports.invokeBlockPredicate(glue.invokeBlockPredicate);
+    exports.invokeEntityPredicate(glue.invokeEntityPredicate);
     exports.handleCommand(glue.handleCommand);
     exports.handleCommandSuggestion(glue.handleCommandSuggestion);
-    exports.handleTask(glue.handleTask);
+    tasks.register(glue.handleTask);
     exports.handleIpcMessage(glue.handleIpcMessage);
     exports.handleAiGoalCanStart(glue.aiCanStart);
     exports.handleAiGoalShouldContinue(glue.aiShouldContinue);
@@ -366,8 +422,50 @@ fn goalFromId(id: u32) *const AiGoal {
 }
 
 test {
-    _ = abi;
     _ = cmd;
+    _ = tasks;
     _ = config;
     _ = store;
+}
+
+test "every event has matching read and write payloads" {
+    comptime {
+        @setEvalBranchQuota(2_000_000);
+        for (@typeInfo(EventType).@"enum".field_names) |name| {
+            const kind = @field(EventType, name);
+            const setter = @field(Event, eventMethod("set", kind));
+            const signature: fn (Event, EventData(kind)) abi.Result(void, void) = setter;
+            _ = signature;
+        }
+    }
+}
+
+test "blocking event writeback preserves a retained player and the handler edits" {
+    const Mock = struct {
+        const Handle = enum(u32) {
+            _,
+            pub const resource_drop = &drop;
+            fn drop(_: i32) callconv(.c) void {}
+        };
+        player: ?Handle,
+        cancelled: bool,
+
+        fn read(_: void) abi.Result(@This(), void) {
+            return .{ .ok = .{ .player = @fromBackingInt(2), .cancelled = false } };
+        }
+    };
+    abi.beginCall();
+    defer abi.endCall();
+    const original: ?Mock.Handle = @fromBackingInt(1);
+    var data = Mock{ .player = original, .cancelled = true };
+    abi.track(Mock.Handle, original.?);
+    try refreshPlayer(&data, original, {}, Mock.read);
+    try std.testing.expectEqual(original, data.player);
+    abi.keep(Mock.Handle, original.?);
+    try refreshPlayer(&data, original, {}, Mock.read);
+    try std.testing.expectEqual(2, @backingInt(data.player.?));
+    try std.testing.expect(data.cancelled);
+    data.player = null;
+    try refreshPlayer(&data, original, {}, Mock.read);
+    try std.testing.expectEqual(null, data.player);
 }

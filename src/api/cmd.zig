@@ -11,8 +11,8 @@
 //!     });
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const abi = @import("p3").abi;
+const wit = @import("wit");
 
 const command = wit.command;
 const Context = wit.context.Context;
@@ -79,7 +79,7 @@ pub const Spec = struct {
 };
 
 /// Reports whether the server can register an argument of this type. The
-/// v0.1 plugin API rejects the others, such as `.message`; to read the rest of
+/// v0.2 plugin API rejects the others, such as `.message`; to read the rest of
 /// the line, use `.{ .string = .greedy }` instead.
 pub fn isSupported(arg_type: ArgumentType) bool {
     return switch (arg_type) {

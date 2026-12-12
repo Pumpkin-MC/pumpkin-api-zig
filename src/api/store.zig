@@ -10,11 +10,11 @@
 //!     profile.coins += 10;
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const runtime_io = @import("../runtime/io.zig");
+const abi = @import("p3").abi;
+const runtime_io = @import("p3").sockets;
 const tasks = @import("tasks.zig");
 const toml_parser = @import("toml.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const wit = @import("wit");
 
 const Player = wit.player.Player;
 const Server = wit.server.Server;

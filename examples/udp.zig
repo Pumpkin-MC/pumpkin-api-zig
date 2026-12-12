@@ -28,7 +28,9 @@ const Udp = struct {
 
     fn onDatagram(socket: *net.Udp, from: net.Address, data: []const u8) void {
         const text = std.mem.trimEnd(u8, data, "\r\n");
-        game.broadcast(std.fmt.allocPrint(pumpkin.abi.arena(), "[udp {f}] {s}", .{ from, text }) catch return);
+        if (!std.unicode.utf8ValidateSlice(text)) return;
+        const message = std.fmt.allocPrint(pumpkin.abi.arena(), "[udp {f}] {s}", .{ from, text }) catch return;
+        pumpkin.msg.broadcast(game, message);
         socket.sendTo(from, "got it\n") catch |err| std.log.warn("reply failed: {t}", .{err});
     }
 };

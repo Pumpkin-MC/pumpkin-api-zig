@@ -21,7 +21,7 @@ const Items = struct {
     };
 
     pub const events = .{
-        .player_interact_event = onInteract,
+        .player_interact = onInteract,
     };
 
     pub const commands: []const cmd.Spec = &.{ .{
@@ -121,7 +121,7 @@ const Items = struct {
         return cmd.ok(1);
     }
 
-    fn onInteract(_: pumpkin.Server, ev: *pumpkin.EventData(.player_interact_event)) void {
+    fn onInteract(_: pumpkin.Server, ev: *pumpkin.EventData(.player_interact)) void {
         if (ev.action != .right_click_air and ev.action != .right_click_block) return;
         const held = item.held(ev.player) orelse return;
         if (!item.is(held, "id", "excalibur")) return;

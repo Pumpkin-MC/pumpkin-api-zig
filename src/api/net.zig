@@ -5,10 +5,10 @@
 //!     _ = try pumpkin.net.listen(.{ .port = 25580, .callbacks = .{ .on_line = onLine } });
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const runtime_io = @import("../runtime/io.zig");
-const scheduler = @import("../bindings/pumpkin.zig").scheduler;
-const Server = @import("../bindings/pumpkin.zig").server.Server;
+const abi = @import("p3").abi;
+const runtime_io = @import("p3").sockets;
+const scheduler = @import("wit").scheduler;
+const Server = @import("wit").server.Server;
 
 const net = std.Io.net;
 

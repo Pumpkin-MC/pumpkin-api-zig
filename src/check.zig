@@ -3,8 +3,8 @@
 //! function to get all of them compiled, see `zig build check`.
 
 const std = @import("std");
-const wit = @import("bindings/pumpkin.zig");
-const wasi = @import("bindings/wasi.zig");
+const wit = @import("wit");
+const wasi = @import("p3").wasi;
 
 fn collect(comptime T: type) []const *const anyopaque {
     var out: []const *const anyopaque = &.{};

@@ -1,3 +1,9 @@
 [files]
 # Generated bindings and files that come from other projects.
-extend-exclude = ["src/bindings/", "tools/testdata/", "wit/", "wasi/", "adapter/"]
+extend-exclude = ["src/bindings/", "wit/"]
+
+[default.extend-identifiers]
+ACCES = "ACCES"
+
+[default]
+extend-ignore-re = ['\.hash = "[^"]+"']

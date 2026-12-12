@@ -9,6 +9,7 @@ pub const Screen = enum(u8) {
     generic_9x6,
     generic_3x3,
     crafter_3x3,
+    jukebox,
     anvil,
     beacon,
     blast_furnace,

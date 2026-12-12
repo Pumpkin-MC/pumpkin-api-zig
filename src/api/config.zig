@@ -6,8 +6,8 @@
 //!     var config: pumpkin.config.File(Config) = .{ .path = "config.toml" };
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const runtime_io = @import("../runtime/io.zig");
+const abi = @import("p3").abi;
+const runtime_io = @import("p3").sockets;
 /// The TOML parser and writer behind config files, for plugins that read
 /// TOML on their own.
 pub const toml = @import("toml.zig");

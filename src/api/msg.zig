@@ -6,8 +6,8 @@
 //!     }));
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const abi = @import("p3").abi;
+const wit = @import("wit");
 
 const TextComponent = wit.text.TextComponent;
 
@@ -74,6 +74,11 @@ pub fn build(spans: []const Span) TextComponent {
 
 pub fn plain(text: []const u8) TextComponent {
     return .text(text);
+}
+
+/// Sends a plain system message to every online player.
+pub fn broadcast(server: wit.server.Server, text: []const u8) void {
+    for (server.getAllPlayers()) |player| player.sendSystemMessage(plain(text), false);
 }
 
 /// A formatted single color message, `color` may be null.

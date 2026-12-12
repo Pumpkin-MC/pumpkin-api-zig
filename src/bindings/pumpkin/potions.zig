@@ -47,4 +47,6 @@ pub const PotionType = enum(u8) {
     weaving,
     oozing,
     infested,
+    freezing,
+    long_freezing,
 };

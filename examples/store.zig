@@ -34,7 +34,7 @@ const StorePlugin = struct {
     };
 
     pub const events = .{
-        .player_join_event = onJoin,
+        .player_join = onJoin,
     };
 
     pub const commands: []const cmd.Spec = &.{ .{
@@ -56,7 +56,7 @@ const StorePlugin = struct {
 
     var profiles: pumpkin.store.Store(Profile) = .{ .dir = "players" };
 
-    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join_event)) void {
+    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join)) void {
         const profile = profiles.player(ev.player) catch return;
         profile.visits += 1;
         ev.player.sendSystemMessage(msg.fmt(.gold, "Welcome! This is visit number {d}.", .{profile.visits}), false);

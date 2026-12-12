@@ -28,6 +28,7 @@ pub const Biome = enum(u8) {
     frozen_peaks,
     frozen_river,
     grove,
+    ice_caves,
     ice_spikes,
     jagged_peaks,
     jungle,

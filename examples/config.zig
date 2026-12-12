@@ -33,7 +33,7 @@ const ConfigPlugin = struct {
     };
 
     pub const events = .{
-        .player_join_event = onJoin,
+        .player_join = onJoin,
     };
 
     pub const commands: []const cmd.Spec = &.{.{
@@ -52,7 +52,7 @@ const ConfigPlugin = struct {
         try config.load();
     }
 
-    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join_event)) void {
+    fn onJoin(_: pumpkin.Server, ev: *pumpkin.EventData(.player_join)) void {
         const c = config.value;
         ev.player.sendSystemMessage(msg.fmt(c.color, "{s}", .{c.message}), c.action_bar);
         if (c.title.enabled) {

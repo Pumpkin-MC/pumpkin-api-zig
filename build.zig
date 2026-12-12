@@ -1,9 +1,11 @@
 const std = @import("std");
+const p3 = @import("zig_wasi_p3");
 const manifest: struct {
     name: @EnumLiteral(),
     version: []const u8,
     fingerprint: u64,
     minimum_zig_version: []const u8,
+    dependencies: struct { zig_wasi_p3: struct { url: []const u8, hash: []const u8 } },
     paths: []const []const u8,
 } = @import("build.zig.zon");
 
@@ -28,7 +30,7 @@ fn buildOptions(b: *std.Build) *std.Build.Step.Options {
 
 /// The target plugins and their dependencies are built for.
 pub fn target(b: *std.Build) std.Build.ResolvedTarget {
-    return b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    return p3.target(b);
 }
 
 /// Builds a plugin and installs `<name>.wasm`, ready to be dropped into the
@@ -41,63 +43,45 @@ pub fn addPlugin(b: *std.Build, api: *std.Build.Dependency, options: PluginOptio
 }
 
 fn addPluginFrom(b: *std.Build, api: *std.Build, options: PluginOptions) Plugin {
-    const wasi = target(b);
-
+    const component = p3.addComponent(b, api.dependency("zig_wasi_p3", .{}), .{
+        .name = options.name,
+        .root_source_file = options.root_source_file,
+        .wit = api.path("src/bindings/plugin.wit"),
+        .optimize = options.optimize,
+    });
     const pumpkin = api.createModule(.{
         .root_source_file = api.path("src/pumpkin.zig"),
-        .target = wasi,
+        .target = target(b),
         .optimize = options.optimize,
     });
     pumpkin.addOptions("build_options", buildOptions(api));
+    // Handles and continuations must belong to the component's single ABI scope.
+    for ([_][]const u8{ "p3", "wit" }) |name|
+        pumpkin.addImport(name, component.module.import_table.get(name).?);
+    component.module.addImport("pumpkin", pumpkin);
+    for (options.imports) |item| component.module.addImport(item.name, item.module);
+    return .{ .module = component.module, .install = component.install };
+}
 
-    const plugin_module = b.createModule(.{
-        .root_source_file = options.root_source_file,
-        .target = wasi,
-        .optimize = options.optimize,
+fn addBindings(b: *std.Build, module: *std.Build.Module) void {
+    const dep = b.dependency("zig_wasi_p3", .{});
+    const runtime = b.createModule(.{
+        .root_source_file = dep.path("src/root.zig"),
+        .target = module.resolved_target,
+        .optimize = module.optimize,
     });
-
-    plugin_module.addImport("pumpkin", pumpkin);
-
-    for (options.imports) |import| {
-        plugin_module.addImport(import.name, import.module);
-    }
-
-    const core = b.addExecutable(.{
-        .name = options.name,
-        .root_module = plugin_module,
+    const wit = b.createModule(.{
+        .root_source_file = b.path("src/bindings/pumpkin.zig"),
+        .target = module.resolved_target,
+        .optimize = module.optimize,
     });
-    core.entry = .disabled;
-    core.rdynamic = true;
-    core.wasi_exec_model = .reactor;
-
-    // Zig has no component model target, so the core module gets its WIT
-    // attached and is wrapped into a component afterwards.
-    const embed = b.addSystemCommand(&.{ "wasm-tools", "component", "embed", "--world", "plugin" });
-    embed.addFileArg(api.path("src/bindings/plugin.wit"));
-    embed.addFileArg(core.getEmittedBin());
-    embed.addArg("-o");
-    const with_plugin = embed.addOutputFileArg("plugin.wasm");
-
-    const embed_wasi = b.addSystemCommand(&.{ "wasm-tools", "component", "embed", "--world", "sockets" });
-    embed_wasi.addFileArg(api.path("src/bindings/wasi/wasi.wit"));
-    embed_wasi.addFileArg(with_plugin);
-    embed_wasi.addArg("-o");
-    const embedded = embed_wasi.addOutputFileArg("embedded.wasm");
-
-    // Zig emits WASI preview 1, the server provides preview 2.
-    const new = b.addSystemCommand(&.{ "wasm-tools", "component", "new", "--adapt" });
-    new.addPrefixedFileArg("wasi_snapshot_preview1=", api.path("adapter/wasi_snapshot_preview1.reactor.wasm"));
-    new.addFileArg(embedded);
-    new.addArg("-o");
-    const component = new.addOutputFileArg(b.fmt("{s}.wasm", .{options.name}));
-
-    const install = b.addInstallFile(component, b.fmt("{s}.wasm", .{options.name}));
-    b.getInstallStep().dependOn(&install.step);
-    return .{ .module = plugin_module, .install = install };
+    wit.addImport("p3", runtime);
+    module.addImport("p3", runtime);
+    module.addImport("wit", wit);
 }
 
 pub fn build(b: *std.Build) void {
-    for ([_][]const u8{ "hello", "heal", "menu", "config", "dns", "http", "https", "tcp-server", "udp", "tasks", "items", "store", "prompt", "vault", "nettest" }) |example| {
+    for ([_][]const u8{ "hello", "heal", "menu", "config", "dns", "http", "https", "tcp-server", "udp", "tasks", "async", "items", "store", "prompt", "vault", "nettest" }) |example| {
         _ = addPluginFrom(b, b, .{
             .name = b.fmt("example-{s}", .{example}),
             .root_source_file = b.path(b.fmt("examples/{s}.zig", .{example})),
@@ -108,20 +92,17 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("examples/realm/main.zig"),
     });
 
-    const test_step = b.step("test", "Run unit tests");
-    for ([_][]const u8{ "src/pumpkin.zig", "tools/gen.zig" }) |path| {
-        const tests = b.addTest(.{
-            .root_module = b.createModule(.{
-                .root_source_file = b.path(path),
-                .target = b.graph.host,
-            }),
-        });
-        tests.root_module.addOptions("build_options", buildOptions(b));
-        test_step.dependOn(&b.addRunArtifact(tests).step);
-    }
+    const wasitest = addPluginFrom(b, b, .{ .name = "example-wasitest", .root_source_file = b.path("examples/wasitest.zig") });
+    wasitest.module.link_libc = true;
+    wasitest.module.addCSourceFile(.{ .file = b.path("examples/wasitest.c") });
+    b.step("wasitest", "Build the WASI compatibility probe").dependOn(&wasitest.install.step);
 
+    const test_step = b.step("test", "Run unit tests");
     const example_api = b.createModule(.{ .root_source_file = b.path("src/pumpkin.zig"), .target = b.graph.host });
+    addBindings(b, example_api);
     example_api.addOptions("build_options", buildOptions(b));
+    const tests = b.addTest(.{ .root_module = example_api });
+    test_step.dependOn(&b.addRunArtifact(tests).step);
     for ([_][]const u8{ "examples/vault.zig", "examples/realm/main.zig" }) |path| {
         const example_tests = b.addTest(.{
             .root_module = b.createModule(.{
@@ -141,55 +122,30 @@ pub fn build(b: *std.Build) void {
             .optimize = .ReleaseSmall,
         }),
     });
+    addBindings(b, check.root_module);
     b.step("check", "Compile every generated binding").dependOn(&check.step);
 
-    // zig build gen: src/bindings/ from the wit submodule and wasi/.
-    // Directory inputs aren't hashed, so these always rerun.
     const generator = b.addExecutable(.{
-        .name = "gen",
+        .name = "wit-zig",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/gen.zig"),
+            .root_source_file = b.dependency("zig_wasi_p3", .{}).path("tools/gen.zig"),
             .target = b.graph.host,
         }),
     });
+    const merge = b.addSystemCommand(&.{ "wasm-tools", "component", "wit", "-o", "src/bindings/plugin.wit" });
+    merge.addDirectoryArg(b.path("wit/v0.2"));
+    merge.setCwd(b.path("."));
+    merge.has_side_effects = true;
+
+    const dump = b.addSystemCommand(&.{ "wasm-tools", "component", "wit", "--json" });
+    dump.addFileArg(b.path("src/bindings/plugin.wit"));
+    dump.step.dependOn(&merge.step);
+    const generate = b.addRunArtifact(generator);
+    generate.addFileArg(dump.captureStdOut(.{}));
+    generate.addArgs(&.{ "src/bindings", "pumpkin", "p3" });
+    generate.setCwd(b.path("."));
+    generate.has_side_effects = true;
     const fmt = b.addFmt(.{ .paths = &.{b.path("src/bindings")} });
-
-    const wasi_license = b.addUpdateSourceFiles();
-    wasi_license.addCopyFileToSource(b.path("wasi/LICENSE.md"), "src/bindings/wasi/LICENSE.md");
-
-    const sources = [_]struct { dir: std.Build.LazyPath, name: []const u8, wit: []const u8 }{
-        .{ .dir = b.path("wit/v0.1"), .name = "pumpkin", .wit = "src/bindings/plugin.wit" },
-        .{ .dir = b.path("wasi"), .name = "wasi", .wit = "src/bindings/wasi/wasi.wit" },
-    };
-    for (sources) |source| {
-        const dump = b.addSystemCommand(&.{ "wasm-tools", "component", "wit", "--json" });
-        dump.addDirectoryArg(source.dir);
-        dump.has_side_effects = true;
-
-        const merge = b.addSystemCommand(&.{ "wasm-tools", "component", "wit", "-o", source.wit });
-        merge.addDirectoryArg(source.dir);
-        merge.setCwd(b.path("."));
-        merge.has_side_effects = true;
-
-        const generate = b.addRunArtifact(generator);
-        generate.addFileArg(dump.captureStdOut(.{}));
-        generate.addArgs(&.{ "src/bindings", source.name, "../../runtime/abi.zig" });
-        generate.setCwd(b.path("."));
-        generate.has_side_effects = true;
-
-        merge.step.dependOn(&generate.step);
-        fmt.step.dependOn(&merge.step);
-        if (std.mem.eql(u8, source.name, "wasi")) wasi_license.step.dependOn(&generate.step);
-    }
-    fmt.step.dependOn(&wasi_license.step);
-    b.step("gen", "Regenerate src/bindings from wit/v0.1 and wasi").dependOn(&fmt.step);
-
-    // zig build fixtures: rewrites what the generator test compares against.
-    // demo.json comes from `wasm-tools component wit tools/testdata/wit --json`.
-    const fixtures = b.addRunArtifact(generator);
-    fixtures.addFileArg(b.path("tools/testdata/demo.json"));
-    fixtures.addArg("tools/testdata/expected");
-    fixtures.setCwd(b.path("."));
-    fixtures.has_side_effects = true;
-    b.step("fixtures", "Update the generator test snapshots").dependOn(&fixtures.step);
+    fmt.step.dependOn(&generate.step);
+    b.step("gen", "Regenerate Pumpkin bindings from wit/v0.2").dependOn(&fmt.step);
 }

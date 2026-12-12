@@ -1,12 +1,14 @@
-//! HTTP and HTTPS requests in a single call, built on `std.http.Client`.
-//! HTTPS trusts the certificates in `ca_file`, relative to the plugin's data
+//! Synchronous requests use `std.http.Client`. For task-based requests use
+//! `getAsync` with the host HTTP client and the `http.outbound` permission.
+//! Synchronous HTTPS trusts the certificates in `ca_file`, relative to the plugin's data
 //! folder. A request blocks until the response arrives, so don't send them
 //! from events that fire every tick.
 //!
 //!     const res = try pumpkin.http.get("https://api.example.com/status", .{});
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
+const deliver = @import("p3").deliver;
+const abi = @import("p3").abi;
 const pumpkin = @import("../pumpkin.zig");
 
 pub const Method = std.http.Method;
@@ -152,5 +154,91 @@ const LimitedWriter = struct {
         const n = try self.inner.writeSplat(data, splat);
         self.left -= n;
         return n;
+    }
+};
+
+const wasi = @import("p3").wasi;
+const p3 = wasi.http;
+const stream = @import("p3").stream;
+const Trailers = @typeInfo(@TypeOf(p3.Request.new)).@"fn".param_types[2].?;
+const Receipt = @typeInfo(@TypeOf(p3.Response.consumeBody)).@"fn".param_types[1].?;
+const Incoming = abi.Result(p3.Response, p3.ErrorCode);
+pub const AsyncError = error{ InvalidUrl, InvalidHeader, AccessDenied, RequestFailed, ReadFailed, BodyTooLong };
+pub const AsyncResult = AsyncError!Response;
+
+/// Uses Pumpkin's HTTP client and the http.outbound permission inside tasks.then.
+pub fn getAsync(url: []const u8, options: Options) AsyncGet {
+    return .{ .url = url, .options = options };
+}
+
+pub const AsyncGet = struct {
+    url: []const u8,
+    options: Options,
+
+    fn start(self: AsyncGet) AsyncError!abi.Pending(Incoming) {
+        if (!std.unicode.utf8ValidateSlice(self.url)) return error.InvalidUrl;
+        const uri = std.Uri.parse(self.url) catch return error.InvalidUrl;
+        if (uri.host == null or uri.user != null or uri.password != null) return error.InvalidUrl;
+        const scheme: p3.Scheme = if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) .HTTPS else if (std.ascii.eqlIgnoreCase(uri.scheme, "http")) .HTTP else return error.InvalidUrl;
+        const rest = self.url[uri.scheme.len + 3 ..];
+        const authority = rest[0 .. std.mem.findAny(u8, rest, "/?#") orelse rest.len];
+        const path = uri.path.percent_encoded;
+        const target = if (uri.query) |q| std.fmt.allocPrint(abi.arena(), "{s}?{s}", .{ if (path.len == 0) "/" else path, q.percent_encoded }) catch @panic("OOM") else if (path.len == 0) "/" else path;
+        const fields = p3.Fields.init();
+        if (fields.append("user-agent", self.options.user_agent) == .err) return error.InvalidHeader;
+        if (self.options.authorization) |value| if (fields.append("authorization", value) == .err) return error.InvalidHeader;
+        for (self.options.headers) |header| if (fields.append(header.name, header.value) == .err) return error.InvalidHeader;
+        const trailers, const writer = Trailers.pipe();
+        const req, const sent = p3.Request.new(fields, null, trailers, null);
+        // An unsent request owns the trailer reader. Waiting for the write
+        // before dropping the request would keep this task suspended forever.
+        errdefer req.deinit();
+        errdefer writer.resolve(.{ .ok = null });
+        if (req.setScheme(scheme) == .err or req.setAuthority(authority) == .err or req.setPathWithQuery(target) == .err) return error.InvalidUrl;
+        const pending = wasi.client.sendAsync(req);
+        writer.resolve(.{ .ok = null });
+        sent.continueWith(sentRequest, {});
+        return pending;
+    }
+
+    fn sentRequest(_: stream.Error!abi.Result(void, p3.ErrorCode), _: void) void {}
+
+    pub fn continueWith(self: AsyncGet, comptime handler: anytype, data: anytype) void {
+        const State = struct {
+            data: @TypeOf(data),
+            limit: usize,
+            response: Response = undefined,
+            trailers: Trailers = undefined,
+
+            fn headers(result: Incoming, state: *@This()) void {
+                if (result == .err) return handler(@as(AsyncResult, if (result.err == .HTTP_request_denied) error.AccessDenied else error.RequestFailed), state.data);
+                const code = result.ok.getStatusCode();
+                if (code < 100 or code > 999) return handler(@as(AsyncResult, error.RequestFailed), state.data);
+                state.response = .{ .status = @fromBackingInt(@intCast(code)), .body = &.{} };
+                const receipt, const writer = Receipt.pipe();
+                const reader, const trailers = p3.Response.consumeBody(result.ok, receipt);
+                writer.resolve(.{ .ok = {} });
+                state.trailers = trailers;
+                stream.readAll(reader, state.limit, body, state);
+            }
+
+            fn body(result: stream.ReadResult, state: *@This()) void {
+                state.response.body = result catch |err| {
+                    abi.drop(Trailers, state.trailers);
+                    return handler(@as(AsyncResult, if (err == error.TooLarge) error.BodyTooLong else error.ReadFailed), state.data);
+                };
+                state.trailers.continueWith(done, state);
+            }
+
+            fn done(result: stream.Error!abi.Result(?p3.Trailers, p3.ErrorCode), state: *@This()) void {
+                const trailers = result catch return handler(@as(AsyncResult, error.ReadFailed), state.data);
+                if (trailers == .err) return handler(@as(AsyncResult, error.ReadFailed), state.data);
+                handler(@as(AsyncResult, state.response), state.data);
+            }
+        };
+        const pending = self.start() catch |err| return deliver(handler, @as(AsyncResult, err), data);
+        const state = abi.arena().create(State) catch @panic("OOM");
+        state.* = .{ .data = data, .limit = self.options.max_body };
+        pending.continueWith(State.headers, state);
     }
 };

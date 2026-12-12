@@ -5,9 +5,9 @@
 //!     _ = pumpkin.tasks.after(.seconds(5), teleport, player.getId());
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
-const scheduler = @import("../bindings/pumpkin.zig").scheduler;
-const Server = @import("../bindings/pumpkin.zig").server.Server;
+const abi = @import("p3").abi;
+const scheduler = @import("wit").scheduler;
+const Server = @import("wit").server.Server;
 
 /// A span of game time. The server runs 20 ticks per second.
 pub const Duration = struct {
@@ -40,6 +40,7 @@ pub const Task = struct {
         const s = slotOf(task) orelse return;
         if (s.running) {
             s.cancelled = true;
+            closeSignal(s);
             return;
         }
         scheduler.cancelTask(s.task_id);
@@ -73,11 +74,22 @@ pub fn repeat(delay: Duration, period: Duration, comptime handler: anytype, data
     return schedule(delay, period, handler, data);
 }
 
+/// Runs `handler(result, data)` in this task when the host call completes.
+/// The task yields to Pumpkin after the current handler returns. Data is copied
+/// by value, so pointers into the handler's stack must not escape.
+pub fn then(pending: anytype, comptime handler: anytype, data: anytype) void {
+    if (!inTask()) @panic("tasks.then requires a scheduled task");
+    pending.continueWith(handler, data);
+}
+
 /// Task handler ids with this bit set belong to this module. The other ids
 /// are function pointers, which are small table indices on wasm32.
 pub const id_bit: u32 = 1 << 31;
 
+const Signal = @FieldType(@typeInfo(@TypeOf(@import("p3").wasi.stdin.readViaStream)).@"fn".return_type.?, "0");
+
 const Slot = struct {
+    wake: ?Signal.Writer = null,
     generation: u32 = 0,
     used: bool = false,
     task_id: u32 = 0,
@@ -90,6 +102,22 @@ const Slot = struct {
 };
 
 var slots: std.ArrayList(Slot) = .empty;
+var next_generation: u32 = 1;
+
+// Pumpkin can already have queued a callback when cancelTask runs. Its ID
+// must never dispatch a new occupant of the same slot.
+fn registration() u32 {
+    if (next_generation == id_bit) @panic("task registration IDs exhausted");
+    defer next_generation += 1;
+    return next_generation;
+}
+
+fn findRegistration(id: u32) ?u32 {
+    for (slots.items, 0..) |s, index| {
+        if (s.used and s.generation == id) return @intCast(index);
+    }
+    return null;
+}
 
 fn schedule(delay: Duration, period: ?Duration, comptime handler: anytype, data: anytype) Task {
     const T = @TypeOf(data);
@@ -106,7 +134,7 @@ fn schedule(delay: Duration, period: ?Duration, comptime handler: anytype, data:
     };
     const s = &slots.items[index];
     s.* = .{
-        .generation = s.generation +% 1,
+        .generation = registration(),
         .used = true,
         .repeating = period != null,
         .data = @ptrCast(stored),
@@ -115,7 +143,7 @@ fn schedule(delay: Duration, period: ?Duration, comptime handler: anytype, data:
     };
     const task: Task = .{ .slot = @intCast(index), .generation = s.generation };
 
-    const handler_id = id_bit | @as(u32, @intCast(index));
+    const handler_id = id_bit | task.generation;
     const task_id = if (period) |p|
         scheduler.scheduleRepeatingTask(handler_id, delay.ticks, @max(p.ticks, 1))
     else
@@ -159,18 +187,44 @@ fn free(index: u32) void {
 /// Runs the task behind `handler_id`. `register` calls this for every task
 /// handler id with `id_bit` set.
 pub fn dispatch(handler_id: u32, srv: Server) void {
-    const index = handler_id & ~id_bit;
-    if (index >= slots.items.len or !slots.items[index].used) return;
+    const index = findRegistration(handler_id & ~id_bit) orelse return;
     const s = &slots.items[index];
-    if (s.cancelled) return;
+    if (s.cancelled or s.running) return;
 
     const task: Task = .{ .slot = index, .generation = s.generation };
     s.running = true;
+    active.?.slot = index;
     s.run(srv, s.data, task);
-    // The handler may have scheduled more tasks, which can move the slots.
+}
+
+// Closing the write end wakes the suspended export in its own context.
+// This pipe is entirely guest-local and never reads from the host's stdin.
+fn arm(index: u32) void {
+    const reader, const writer = Signal.pipe();
+    abi.keep(Signal.Writer, writer);
+    slots.items[index].wake = writer;
+    const byte = abi.arena().create([1]u8) catch @panic("OOM");
+    reader.readAsync(byte).continueWith(woken, {});
+}
+
+fn woken(_: @import("p3").stream.Error!usize, _: void) void {}
+
+fn closeSignal(s: *Slot) void {
+    const writer = s.wake orelse return;
+    s.wake = null;
+    abi.drop(Signal.Writer, writer);
+}
+
+fn cancelled(index: u32) bool {
+    return slots.items[index].cancelled;
+}
+
+fn finish(index: u32) void {
+    // A continuation may have scheduled more tasks, which can move the slots.
     const after_run = &slots.items[index];
+    closeSignal(after_run);
     after_run.running = false;
-    if (after_run.cancelled) scheduler.cancelTask(after_run.task_id);
+    if (after_run.cancelled and after_run.repeating) scheduler.cancelTask(after_run.task_id);
     if (after_run.cancelled or !after_run.repeating) free(index);
 }
 
@@ -178,7 +232,148 @@ pub fn dispatch(handler_id: u32, srv: Server) void {
 pub fn cancelAll() void {
     for (slots.items, 0..) |s, i| {
         if (!s.used) continue;
+        if (s.running) {
+            slots.items[i].cancelled = true;
+            closeSignal(&slots.items[i]);
+            continue;
+        }
         scheduler.cancelTask(s.task_id);
         free(@intCast(i));
     }
+}
+
+extern "$root" fn @"[context-get-0]"() u32;
+extern "$root" fn @"[context-set-0]"(value: u32) void;
+extern "[export]$root" fn @"[task-return]handle-task"() void;
+extern "[export]$root" fn @"[task-cancel]"() void;
+
+const event_subtask = 1;
+const event_cancel = 6;
+const callback_wait = 2;
+const callback_exit = 0;
+const status_bits = 4;
+
+const Invocation = struct {
+    scope: abi.Scope = .{},
+    slot: ?u32 = null,
+    armed: bool = false,
+
+    fn activate(self: *Invocation) Context {
+        const previous: Context = .{ .scope = abi.activate(&self.scope), .invocation = active };
+        active = self;
+        return previous;
+    }
+
+    fn stopped(self: *Invocation) bool {
+        return abi.calls().host_cancelled or (if (self.slot) |index| cancelled(index) else false);
+    }
+};
+
+const Context = struct {
+    scope: *abi.Scope,
+    invocation: ?*Invocation,
+
+    fn restore(self: Context) void {
+        active = self.invocation;
+        _ = abi.activate(self.scope);
+    }
+};
+
+var active: ?*Invocation = null;
+
+fn inTask() bool {
+    const invocation = active orelse return false;
+    // Nested exports share the arena but have their own continuation queues.
+    return invocation.scope.frames.items.len == 1;
+}
+
+/// Installs the callback-style canonical ABI for scheduled tasks.
+/// Each suspended invocation has its own context slot.
+pub fn register(comptime handler: fn (u32, Server) void) void {
+    const glue = struct {
+        fn enter(id: u32, server: i32) callconv(.c) u32 {
+            const invocation = abi.heap.create(Invocation) catch @panic("OOM");
+            invocation.* = .{};
+            const previous = invocation.activate();
+            defer previous.restore();
+            abi.beginCall();
+            const srv = abi.liftArgs(struct { Server }, .{server})[0];
+            handler(id, srv);
+            return drive(invocation, srv);
+        }
+
+        fn wake(event: u32, handle: u32, status: u32) callconv(.c) u32 {
+            const invocation: *Invocation = @ptrFromInt(@"[context-get-0]"());
+            const previous = invocation.activate();
+            defer previous.restore();
+            abi.resumeTask();
+            if (event >= event_subtask and event < event_cancel) abi.calls().notify(event, handle, status);
+            if (event == event_cancel) abi.calls().host_cancelled = true;
+            return drive(invocation, null);
+        }
+
+        fn drive(invocation: *Invocation, initial: ?Server) u32 {
+            // A continuation can register more work or re-enter the plugin.
+            while (!invocation.stopped()) {
+                const next = abi.calls().pop() orelse break;
+                next.run(next);
+            }
+            const calls = abi.calls();
+            if (!invocation.stopped() and calls.waiting > @as(usize, @intFromBool(invocation.armed))) {
+                if (!invocation.armed) {
+                    if (invocation.slot) |index| {
+                        arm(index);
+                        invocation.armed = true;
+                    }
+                }
+                // The host admits one root call at a time. Release it before
+                // waiting so another export can cancel this invocation.
+                if (initial) |srv| {
+                    srv.deinit();
+                    @"[task-return]handle-task"();
+                }
+                abi.suspendTask();
+                @"[context-set-0]"(@intFromPtr(invocation));
+                return (abi.calls().set << status_bits) | callback_wait;
+            }
+            const host_cancelled = calls.host_cancelled;
+            if (invocation.slot) |index| finish(index);
+            abi.endCall();
+            invocation.scope.deinit();
+            abi.heap.destroy(invocation);
+            if (initial != null) {
+                if (host_cancelled) @"[task-cancel]"() else @"[task-return]handle-task"();
+            }
+            return callback_exit;
+        }
+    };
+    @export(&glue.enter, .{ .name = "[async-lift]handle-task" });
+    @export(&glue.wake, .{ .name = "[callback][async-lift]handle-task" });
+}
+
+test "a delayed dispatch cannot run the next occupant of a recycled slot" {
+    const previous = registration();
+    try slots.append(std.testing.allocator, .{ .used = true, .generation = previous });
+    defer {
+        slots.deinit(std.testing.allocator);
+        slots = .empty;
+    }
+    try std.testing.expectEqual(0, findRegistration(previous).?);
+    slots.items[0].generation = registration();
+    try std.testing.expectEqual(null, findRegistration(previous));
+    try std.testing.expectEqual(0, findRegistration(slots.items[0].generation).?);
+}
+
+test "a nested export cannot attach continuations to its caller's task" {
+    var invocation: Invocation = .{};
+    defer invocation.scope.deinit();
+    const previous = invocation.activate();
+    defer previous.restore();
+    abi.beginCall();
+    defer abi.endCall();
+    try std.testing.expect(inTask());
+    abi.beginCall();
+    try std.testing.expect(!inTask());
+    abi.endCall();
+    try std.testing.expect(inTask());
 }

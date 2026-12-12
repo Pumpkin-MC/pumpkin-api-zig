@@ -19,7 +19,7 @@ const TcpServer = struct {
     };
 
     pub const events = .{
-        .player_chat_event = .{ onChat, pumpkin.EventOptions{ .blocking = false } },
+        .player_chat = .{ onChat, pumpkin.EventOptions{ .blocking = false } },
     };
 
     var server: *net.Listener = undefined;
@@ -41,10 +41,12 @@ const TcpServer = struct {
     }
 
     fn onLine(_: *net.Connection, line: []const u8) void {
-        game.broadcast(std.fmt.allocPrint(pumpkin.abi.arena(), "[tcp] {s}", .{line}) catch return);
+        if (!std.unicode.utf8ValidateSlice(line)) return;
+        const message = std.fmt.allocPrint(pumpkin.abi.arena(), "[tcp] {s}", .{line}) catch return;
+        pumpkin.msg.broadcast(game, message);
     }
 
-    fn onChat(_: pumpkin.Server, ev: *pumpkin.EventData(.player_chat_event)) void {
+    fn onChat(_: pumpkin.Server, ev: *pumpkin.EventData(.player_chat)) void {
         server.broadcast(std.fmt.allocPrint(pumpkin.abi.arena(), "<{s}> {s}\n", .{ ev.player.getName(), ev.message }) catch return);
     }
 };

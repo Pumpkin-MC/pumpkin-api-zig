@@ -44,7 +44,7 @@ fn build(amount: u32, signer: []const u8) item.ItemStack {
     });
 }
 
-pub fn onInteract(_: pumpkin.Server, ev: *pumpkin.EventData(.player_interact_event)) void {
+pub fn onInteract(_: pumpkin.Server, ev: *pumpkin.EventData(.player_interact)) void {
     if (ev.action != .right_click_air and ev.action != .right_click_block) return;
     const stack = item.held(ev.player) orelse return;
     const value = item.get(stack, key) orelse return;

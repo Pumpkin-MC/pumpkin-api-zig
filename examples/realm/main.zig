@@ -36,10 +36,10 @@ const Realm = struct {
     };
 
     pub const events = .{
-        .player_join_event = onJoin,
-        .player_leave_event = onLeave,
-        .block_break_event = onBreak,
-        .player_interact_event = cheque.onInteract,
+        .player_join = onJoin,
+        .player_leave = onLeave,
+        .block_break = onBreak,
+        .player_interact = cheque.onInteract,
     };
 
     pub const commands: []const cmd.Spec = &.{ .{
@@ -137,7 +137,7 @@ const Realm = struct {
         }
     }
 
-    fn onJoin(srv: pumpkin.Server, ev: *pumpkin.EventData(.player_join_event)) void {
+    fn onJoin(srv: pumpkin.Server, ev: *pumpkin.EventData(.player_join)) void {
         const player = ev.player;
         const profile = coins.profiles.player(player) catch return;
         if (!profile.welcomed) {
@@ -162,11 +162,11 @@ const Realm = struct {
         }), false);
     }
 
-    fn onLeave(_: pumpkin.Server, ev: *pumpkin.EventData(.player_leave_event)) void {
+    fn onLeave(_: pumpkin.Server, ev: *pumpkin.EventData(.player_leave)) void {
         coins.hideFromSidebar(ev.player.getName());
     }
 
-    fn onBreak(_: pumpkin.Server, ev: *pumpkin.EventData(.block_break_event)) void {
+    fn onBreak(_: pumpkin.Server, ev: *pumpkin.EventData(.block_break)) void {
         if (ev.cancelled) return;
         const player = ev.player orelse return;
         const reward = for (settings.get().ores) |ore| {

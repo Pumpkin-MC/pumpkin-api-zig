@@ -8,7 +8,7 @@
 const std = @import("std");
 const msg = @import("msg.zig");
 const pumpkin = @import("../pumpkin.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const wit = @import("wit");
 
 pub const ItemStack = wit.item_stack.ItemStack;
 pub const Enchantment = wit.enchantments.Enchantment;
@@ -447,14 +447,8 @@ fn topUp(slots: wit.inventory.Inventory, slot: u32, stack: ItemStack, max: u8, l
 /// Reports whether two stacks are the same item with the same components,
 /// which lets them share a slot.
 pub fn canStack(a: ItemStack, b: ItemStack) bool {
-    if (!sameId(a.getRegistryKey(), b.getRegistryKey())) return false;
-    const ca = a.getComponents();
-    const cb = b.getComponents();
-    if (ca.len != cb.len) return false;
-    for (ca, cb) |x, y| {
-        if (x.component != y.component or !std.mem.eql(u8, x.value, y.value)) return false;
-    }
-    return true;
+    // isSimilar takes ownership of its argument. Both stacks still belong to the caller.
+    return a.isSimilar(b.clone());
 }
 
 /// Compares item ids with or without the "minecraft:" namespace, since the
@@ -466,22 +460,9 @@ fn sameId(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, x, y);
 }
 
-/// The server loses these components when they are copied as raw bytes, so
-/// `copy` uses their own functions.
-const typed_components = [_]wit.data_components.DataComponent{ .custom_name, .lore, .attribute_modifiers };
-
 /// Returns a new stack with the same item, count and components as `stack`.
 pub fn copy(stack: ItemStack) ItemStack {
-    const out: ItemStack = .init(stack.getRegistryKey(), stack.getCount());
-    for (stack.getComponents()) |c| {
-        if (std.mem.indexOfScalar(wit.data_components.DataComponent, &typed_components, c.component) != null) continue;
-        out.setComponent(c.component, c.value);
-    }
-    if (stack.getCustomName()) |name| out.setCustomName(name);
-    const lore = stack.getLore();
-    if (lore.len > 0) out.setLore(lore);
-    for (stack.getAttributeModifiers()) |m| out.addAttributeModifier(m);
-    return out;
+    return stack.clone();
 }
 
 fn styled(spans: []const msg.Span, italic: bool) TextComponent {

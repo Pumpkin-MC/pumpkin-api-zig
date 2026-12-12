@@ -2,12 +2,17 @@
     .name = .pumpkin_api_zig,
     .version = "0.2.1",
     .fingerprint = 0x8b5633e6f3f6f585,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .zig_wasi_p3 = .{
+            .url = "git+https://github.com/MegalithOfficial/zig-wasi-p3.git#d58e98a14e5da1e9797aed5690735281335b8aaf",
+            .hash = "zig_wasi_p3-0.1.0-DJspaAcnCQDCB7Qic30fi00dbdzGwjqia4n5QfrN_xnL",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
         "src",
-        "adapter",
         "LICENSE-MIT",
         "LICENSE-APACHE",
     },

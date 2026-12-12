@@ -12,11 +12,11 @@
 //!     });
 
 const std = @import("std");
-const abi = @import("../runtime/abi.zig");
+const abi = @import("p3").abi;
 const msg = @import("msg.zig");
 const item = @import("item.zig");
 const pumpkin = @import("../pumpkin.zig");
-const wit = @import("../bindings/pumpkin.zig");
+const wit = @import("wit");
 
 const Context = wit.context.Context;
 const Server = wit.server.Server;
@@ -102,9 +102,9 @@ var listening = false;
 pub fn listen(ctx: Context) void {
     if (listening) return;
     listening = true;
-    pumpkin.on(ctx, .inventory_click_event, onClick, .{});
-    pumpkin.on(ctx, .inventory_close_event, onClose, .{});
-    pumpkin.on(ctx, .player_leave_event, onLeave, .{});
+    pumpkin.on(ctx, .inventory_click, onClick, .{});
+    pumpkin.on(ctx, .inventory_close, onClose, .{});
+    pumpkin.on(ctx, .player_leave, onLeave, .{});
 }
 
 /// Opens `spec` for `player`, closing whatever they had open.
@@ -190,7 +190,7 @@ pub fn items(player: Player) ?Inventory {
 /// The menu whose `on_close` is running, which is already out of `sessions`.
 var closing: ?struct { player: Uuid, items: Inventory } = null;
 
-fn onClick(srv: Server, ev: *pumpkin.EventData(.inventory_click_event)) void {
+fn onClick(srv: Server, ev: *pumpkin.EventData(.inventory_click)) void {
     const session = sessions.get(ev.player.getId()) orelse return;
     if (ev.window_type != session.screen) return;
 
@@ -209,7 +209,7 @@ fn onClick(srv: Server, ev: *pumpkin.EventData(.inventory_click_event)) void {
 }
 
 /// Decides whether a click that isn't on a button may go through.
-fn allowed(session: Session, ev: *const pumpkin.EventData(.inventory_click_event), in_menu: bool) bool {
+fn allowed(session: Session, ev: *const pumpkin.EventData(.inventory_click), in_menu: bool) bool {
     if (session.free.len == 0) return false;
     switch (ev.click_type) {
         .double_click, .unknown => return false,
@@ -219,11 +219,11 @@ fn allowed(session: Session, ev: *const pumpkin.EventData(.inventory_click_event
     return !in_menu or session.free[@intCast(ev.slot)];
 }
 
-fn onClose(srv: Server, ev: *pumpkin.EventData(.inventory_close_event)) void {
+fn onClose(srv: Server, ev: *pumpkin.EventData(.inventory_close)) void {
     end(srv, ev.player);
 }
 
-fn onLeave(srv: Server, ev: *pumpkin.EventData(.player_leave_event)) void {
+fn onLeave(srv: Server, ev: *pumpkin.EventData(.player_leave)) void {
     end(srv, ev.player);
 }
 
