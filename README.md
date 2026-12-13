@@ -14,7 +14,7 @@ Build WebAssembly components for Pumpkin with Zig. This branch targets only `pum
 Choose a release built against the v0.2 plugin API. The Zig package and the plugin API have separate version numbers.
 
 ```sh
-zig fetch --save "git+https://github.com/Pumpkin-MC/pumpkin-api-zig#<release-tag>"
+zig fetch --save "git+https://github.com/Pumpkin-MC/pumpkin-api-zig#v0.3.0"
 ```
 
 The [releases](https://github.com/Pumpkin-MC/pumpkin-api-zig/releases) list every version, and to update you run the command again with the new one. `main` contains unreleased changes. If you are working on the API itself, point the dependency at a local checkout instead:
