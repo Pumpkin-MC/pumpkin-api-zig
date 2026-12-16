@@ -24,7 +24,7 @@ pub fn toString(id: Uuid) []const u8 {
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/uuid@0.2.0" fn generate(i32) void;
-    extern "pumpkin:plugin/uuid@0.2.0" fn parse(i32, i32, i32) void;
-    extern "pumpkin:plugin/uuid@0.2.0" fn @"to-string"(i64, i64, i32) void;
+    extern "pumpkin:plugin/uuid@0.2.1" fn generate(i32) void;
+    extern "pumpkin:plugin/uuid@0.2.1" fn parse(i32, i32, i32) void;
+    extern "pumpkin:plugin/uuid@0.2.1" fn @"to-string"(i64, i64, i32) void;
 };

@@ -131,11 +131,11 @@ pub const RecipeManager = enum(u32) {
 };
 
 const raw = struct {
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[method]recipe-manager.register-shaped"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[async-lower][method]recipe-manager.register-shaped"(i32) i32;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[method]recipe-manager.register-shapeless"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[async-lower][method]recipe-manager.register-shapeless"(i32) i32;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[method]recipe-manager.register-cooking"(i32, i32, i32, i32, i32, i32, i32, i32, f32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[async-lower][method]recipe-manager.register-cooking"(i32) i32;
-    extern "pumpkin:plugin/recipe@0.2.0" fn @"[resource-drop]recipe-manager"(i32) void;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[method]recipe-manager.register-shaped"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[async-lower][method]recipe-manager.register-shaped"(i32) i32;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[method]recipe-manager.register-shapeless"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[async-lower][method]recipe-manager.register-shapeless"(i32) i32;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[method]recipe-manager.register-cooking"(i32, i32, i32, i32, i32, i32, i32, i32, f32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[async-lower][method]recipe-manager.register-cooking"(i32) i32;
+    extern "pumpkin:plugin/recipe@0.2.1" fn @"[resource-drop]recipe-manager"(i32) void;
 };

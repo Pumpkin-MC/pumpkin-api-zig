@@ -20,6 +20,7 @@ pub const KnownServerLink = player.KnownServerLink;
 pub const ServerLinkLabel = player.ServerLinkLabel;
 pub const GameMode = common.GameMode;
 pub const World = world.World;
+pub const GeneratorPhases = world.GeneratorPhases;
 pub const TextComponent = text.TextComponent;
 pub const Uuid = uuid.Uuid;
 pub const RecipeManager = recipe.RecipeManager;
@@ -30,6 +31,27 @@ pub const PermissionLevel = permission.PermissionLevel;
 pub const AdvancementInfo = advancement.AdvancementInfo;
 pub const DatapackManager = datapack.DatapackManager;
 pub const DatapackInfo = datapack.DatapackInfo;
+
+/// Configuration for registering a custom biome in `minecraft:worldgen/biome`.
+pub const CustomBiomeConfig = struct {
+    /// Namespaced biome identifier outside the `"minecraft"` namespace (e.g. `"myplugin:crimson_highlands"`).
+    id: []const u8,
+    has_precipitation: bool,
+    temperature: f32,
+    downfall: f32,
+    /// RGB hex color (`0xRRGGBB`) for the sky.
+    sky_color: u32,
+    /// Optional RGB hex color (`0xRRGGBB`) for atmospheric fog.
+    fog_color: ?u32,
+    /// RGB hex color (`0xRRGGBB`) for water.
+    water_color: u32,
+    /// Optional RGB hex color (`0xRRGGBB`) for underwater fog.
+    water_fog_color: ?u32,
+    /// Optional RGB hex color (`0xRRGGBB`) overriding grass tint.
+    grass_color: ?u32,
+    /// Optional RGB hex color (`0xRRGGBB`) overriding foliage tint.
+    foliage_color: ?u32,
+};
 
 /// Represents an operator entry in the ops configuration.
 pub const OpEntry = struct {
@@ -441,6 +463,22 @@ pub const Server = enum(u32) {
         return abi.start(raw.@"[async-lower][method]server.create-world-with-seed", World, .{ abi.borrow(self), name, dimension, seed });
     }
 
+    /// Opens or creates a world and attaches a hybrid worldgen worker before it generates chunks.
+    /// A saved world supplies its vanilla noise settings and seed. An explicit seed overrides
+    /// the saved one. Returns an error if the same world and dimension are already loaded.
+    /// Waits for the asynchronous host call to finish.
+    pub fn createWorldWithWorker(self: Server, name: []const u8, dimension: Dimension, seed: ?i64, wasm_bytes: []const u8, config: []const u8, phases: GeneratorPhases) abi.Result(World, []const u8) {
+        return abi.call(raw.@"[method]server.create-world-with-worker", abi.Result(World, []const u8), .{ abi.borrow(self), name, dimension, seed, wasm_bytes, config, phases });
+    }
+
+    /// Opens or creates a world and attaches a hybrid worldgen worker before it generates chunks.
+    /// A saved world supplies its vanilla noise settings and seed. An explicit seed overrides
+    /// the saved one. Returns an error if the same world and dimension are already loaded.
+    /// Starts the call without waiting for completion.
+    pub fn createWorldWithWorkerAsync(self: Server, name: []const u8, dimension: Dimension, seed: ?i64, wasm_bytes: []const u8, config: []const u8, phases: GeneratorPhases) abi.Pending(abi.Result(World, []const u8)) {
+        return abi.start(raw.@"[async-lower][method]server.create-world-with-worker", abi.Result(World, []const u8), .{ abi.borrow(self), name, dimension, seed, wasm_bytes, config, phases });
+    }
+
     /// Unloads and saves a world by its name or dimension.
     /// Returns an error if the world cannot be found, is the primary/default world, or still has players inside.
     /// Waits for the asynchronous host call to finish.
@@ -646,6 +684,19 @@ pub const Server = enum(u32) {
         return abi.call(raw.@"[method]server.get-datapack-manager", DatapackManager, .{abi.borrow(self)});
     }
 
+    /// Registers a custom biome in `minecraft:worldgen/biome` and returns its network biome ID (`u8`).
+    /// Clients receive the biome via `RegistryData` during configuration, so this fails once any
+    /// player has joined. At 256 biomes, existing custom IDs can still be updated,
+    /// but adding a new ID fails.
+    pub fn registerCustomBiome(self: Server, config: CustomBiomeConfig) abi.Result(u8, []const u8) {
+        return abi.call(raw.@"[method]server.register-custom-biome", abi.Result(u8, []const u8), .{ abi.borrow(self), config });
+    }
+
+    /// Returns the numeric network biome ID (`u8`) for any vanilla or registered custom biome ID.
+    pub fn getBiomeRawId(self: Server, id: []const u8) ?u8 {
+        return abi.call(raw.@"[method]server.get-biome-raw-id", ?u8, .{ abi.borrow(self), id });
+    }
+
     /// Broadcasts custom server links to all connected players (displayed in the client Esc pause menu in 1.21+).
     pub fn setServerLinks(self: Server, links: []const ServerLink) void {
         return abi.call(raw.@"[method]server.set-server-links", void, .{ abi.borrow(self), links });
@@ -742,109 +793,113 @@ pub const Server = enum(u32) {
 };
 
 const raw = struct {
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.is-op"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.get-op"(i32, i64, i64, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.get-permission-level"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.op-player"(i32, i32, i32, i64, i64, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]op-manager.op-player"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.deop-player"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]op-manager.deop-player"(i32, i64, i64, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]op-manager.list-ops"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.is-player-banned"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.get-player-ban"(i32, i64, i64, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.ban-player"(i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]ban-manager.ban-player"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.unban-player"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.list-player-bans"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.is-ip-banned"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.get-ip-ban"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.ban-ip"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i64, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]ban-manager.ban-ip"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.unban-ip"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]ban-manager.list-ip-bans"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.is-enabled"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.set-enabled"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]whitelist-manager.set-enabled"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.is-whitelisted"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.add-player"(i32, i32, i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.remove-player"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]whitelist-manager.list-entries"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-sys-info"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-difficulty"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-difficulty"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.set-difficulty"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.is-difficulty-locked"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-difficulty-locked"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.set-difficulty-locked"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-player-count"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-mspt"(i32) f64;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-tps"(i32) f64;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-all-players"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-player-by-name"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-player-by-uuid"(i32, i64, i64, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-all-worlds"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-world-by-name"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.has-world"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.execute-command"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.execute-command"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.create-world"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.create-world"(i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.create-world-with-seed"(i32, i32, i32, i32, i32, i64) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.create-world-with-seed"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.unload-world"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.unload-world"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.save-all"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.save-all"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-players-in-world"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-player-count-in-world"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.broadcast-message"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.broadcast-message"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.delete-message-by-signature"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.delete-message-by-id"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.broadcast-tab-list-header-footer"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-max-players"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.is-hardcore"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.is-online-mode"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-motd"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.has-whitelist"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-allow-nether"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-allow-end"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-view-distance"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-simulation-distance"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-default-gamemode"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-spawn-protection-radius"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-port"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-minecraft-version"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-recipe-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-op-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-ban-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-whitelist-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-advancement"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-all-advancement-ids"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-enchantment-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-enchantment"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.get-enchantment"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-all-enchantment-ids"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.get-all-enchantment-ids"(i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-datapack-manager"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-server-links"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-all-permissions"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-java-ip"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-bedrock-ip"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.is-pvp-enabled"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.is-whitelist-enforced"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-op-permission-level"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-idle-timeout"(i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-idle-timeout"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-default-gamemode"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.get-tick-info"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-tick-rate"(i32, f32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.set-tick-frozen"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.shutdown"(i32, i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[async-lower][method]server.shutdown"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[method]server.list-sounds"(i32, i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[resource-drop]op-manager"(i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[resource-drop]ban-manager"(i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[resource-drop]whitelist-manager"(i32) void;
-    extern "pumpkin:plugin/server@0.2.0" fn @"[resource-drop]server"(i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.is-op"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.get-op"(i32, i64, i64, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.get-permission-level"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.op-player"(i32, i32, i32, i64, i64, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]op-manager.op-player"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.deop-player"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]op-manager.deop-player"(i32, i64, i64, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]op-manager.list-ops"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.is-player-banned"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.get-player-ban"(i32, i64, i64, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.ban-player"(i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]ban-manager.ban-player"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.unban-player"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.list-player-bans"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.is-ip-banned"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.get-ip-ban"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.ban-ip"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i64, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]ban-manager.ban-ip"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.unban-ip"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]ban-manager.list-ip-bans"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.is-enabled"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.set-enabled"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]whitelist-manager.set-enabled"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.is-whitelisted"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.add-player"(i32, i32, i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.remove-player"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]whitelist-manager.list-entries"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-sys-info"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-difficulty"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-difficulty"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.set-difficulty"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.is-difficulty-locked"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-difficulty-locked"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.set-difficulty-locked"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-player-count"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-mspt"(i32) f64;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-tps"(i32) f64;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-all-players"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-player-by-name"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-player-by-uuid"(i32, i64, i64, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-all-worlds"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-world-by-name"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.has-world"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.execute-command"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.execute-command"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.create-world"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.create-world"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.create-world-with-seed"(i32, i32, i32, i32, i32, i64) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.create-world-with-seed"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.create-world-with-worker"(i32, i32, i32, i32, i32, i64, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.create-world-with-worker"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.unload-world"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.unload-world"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.save-all"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.save-all"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-players-in-world"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-player-count-in-world"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.broadcast-message"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.broadcast-message"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.delete-message-by-signature"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.delete-message-by-id"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.broadcast-tab-list-header-footer"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-max-players"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.is-hardcore"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.is-online-mode"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-motd"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.has-whitelist"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-allow-nether"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-allow-end"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-view-distance"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-simulation-distance"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-default-gamemode"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-spawn-protection-radius"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-port"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-minecraft-version"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-recipe-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-op-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-ban-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-whitelist-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-advancement"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-all-advancement-ids"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-enchantment-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-enchantment"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.get-enchantment"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-all-enchantment-ids"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.get-all-enchantment-ids"(i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-datapack-manager"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.register-custom-biome"(i32, i32, i32, i32, f32, f32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-biome-raw-id"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-server-links"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-all-permissions"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-java-ip"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-bedrock-ip"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.is-pvp-enabled"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.is-whitelist-enforced"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-op-permission-level"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-idle-timeout"(i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-idle-timeout"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-default-gamemode"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.get-tick-info"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-tick-rate"(i32, f32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.set-tick-frozen"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.shutdown"(i32, i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[async-lower][method]server.shutdown"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[method]server.list-sounds"(i32, i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[resource-drop]op-manager"(i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[resource-drop]ban-manager"(i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[resource-drop]whitelist-manager"(i32) void;
+    extern "pumpkin:plugin/server@0.2.1" fn @"[resource-drop]server"(i32) void;
 };

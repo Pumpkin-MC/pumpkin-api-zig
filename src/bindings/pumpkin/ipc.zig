@@ -25,6 +25,6 @@ pub fn sendIpcMessageAsync(recipient: PluginId, message: IpcMessage) abi.Pending
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/ipc@0.2.0" fn @"send-ipc-message"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/ipc@0.2.0" fn @"[async-lower]send-ipc-message"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/ipc@0.2.1" fn @"send-ipc-message"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/ipc@0.2.1" fn @"[async-lower]send-ipc-message"(i32, i32, i32, i32, i32) i32;
 };

@@ -153,13 +153,13 @@ pub const EnchantmentManager = enum(u32) {
 };
 
 const raw = struct {
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[method]enchantment-manager.register-enchantment"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[async-lower][method]enchantment-manager.register-enchantment"(i32, i32) i32;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[method]enchantment-manager.get-enchantment"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[async-lower][method]enchantment-manager.get-enchantment"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[method]enchantment-manager.has-enchantment"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[async-lower][method]enchantment-manager.has-enchantment"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[method]enchantment-manager.get-all-enchantment-ids"(i32, i32) void;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[async-lower][method]enchantment-manager.get-all-enchantment-ids"(i32, i32) i32;
-    extern "pumpkin:plugin/enchantments@0.2.0" fn @"[resource-drop]enchantment-manager"(i32) void;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[method]enchantment-manager.register-enchantment"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[async-lower][method]enchantment-manager.register-enchantment"(i32, i32) i32;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[method]enchantment-manager.get-enchantment"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[async-lower][method]enchantment-manager.get-enchantment"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[method]enchantment-manager.has-enchantment"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[async-lower][method]enchantment-manager.has-enchantment"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[method]enchantment-manager.get-all-enchantment-ids"(i32, i32) void;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[async-lower][method]enchantment-manager.get-all-enchantment-ids"(i32, i32) i32;
+    extern "pumpkin:plugin/enchantments@0.2.1" fn @"[resource-drop]enchantment-manager"(i32) void;
 };

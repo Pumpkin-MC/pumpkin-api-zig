@@ -245,8 +245,8 @@ pub fn getMetadata(comptime impl: fn () metadata.PluginMetadata) void {
             abi.endCall();
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/metadata@0.2.0#get-metadata" });
-    @export(&glue.post, .{ .name = "cabi_post_pumpkin:plugin/metadata@0.2.0#get-metadata" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/metadata@0.2.1#get-metadata" });
+    @export(&glue.post, .{ .name = "cabi_post_pumpkin:plugin/metadata@0.2.1#get-metadata" });
 }
 
 pub fn invokeVoid(comptime impl: fn (gametest_callbacks.VoidCallbackId) void) void {
@@ -258,7 +258,7 @@ pub fn invokeVoid(comptime impl: fn (gametest_callbacks.VoidCallbackId) void) vo
             return abi.lowerReturn(void, @call(.auto, impl, args));
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.0#invoke-void" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.1#invoke-void" });
 }
 
 /// The plugin can retain this handle for callbacks scheduled after invocation.
@@ -271,7 +271,7 @@ pub fn invokeTest(comptime impl: fn (gametest_callbacks.TestCallbackId, gametest
             return abi.lowerReturn(void, @call(.auto, impl, args));
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.0#invoke-test" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.1#invoke-test" });
 }
 
 pub fn invokeAsyncTest(comptime impl: fn (gametest_callbacks.AsyncTestCallbackId, gametest_callbacks.Test) void) void {
@@ -283,7 +283,7 @@ pub fn invokeAsyncTest(comptime impl: fn (gametest_callbacks.AsyncTestCallbackId
             return abi.lowerReturn(void, @call(.auto, impl, args));
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.0#invoke-async-test" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.1#invoke-async-test" });
 }
 
 pub fn invokeBlockPredicate(comptime impl: fn (gametest_callbacks.BlockPredicateCallbackId, gametest_callbacks.BlockPermutation) bool) void {
@@ -295,7 +295,7 @@ pub fn invokeBlockPredicate(comptime impl: fn (gametest_callbacks.BlockPredicate
             return abi.lowerReturn(bool, @call(.auto, impl, args));
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.0#invoke-block-predicate" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.1#invoke-block-predicate" });
 }
 
 pub fn invokeEntityPredicate(comptime impl: fn (gametest_callbacks.EntityPredicateCallbackId, abi.Borrowed(gametest_callbacks.Entity)) bool) void {
@@ -307,5 +307,5 @@ pub fn invokeEntityPredicate(comptime impl: fn (gametest_callbacks.EntityPredica
             return abi.lowerReturn(bool, @call(.auto, impl, args));
         }
     };
-    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.0#invoke-entity-predicate" });
+    @export(&glue.call, .{ .name = "pumpkin:plugin/gametest-callbacks@0.2.1#invoke-entity-predicate" });
 }

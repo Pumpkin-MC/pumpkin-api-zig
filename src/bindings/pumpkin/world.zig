@@ -1320,8 +1320,14 @@ pub const Chunk = enum(u32) {
 
     /// Gets the biome at the specified position relative to the chunk.
     /// X and Z must be in the range [0, 15].
+    /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
     pub fn getBiome(self: Chunk, pos: BlockPos) Biome {
         return abi.call(raw.@"[method]chunk.get-biome", Biome, .{ abi.borrow(self), pos });
+    }
+
+    /// Returns the actual network ID, including custom biomes, when loaded.
+    pub fn getBiomeRawId(self: Chunk, pos: BlockPos) ?u8 {
+        return abi.call(raw.@"[method]chunk.get-biome-raw-id", ?u8, .{ abi.borrow(self), pos });
     }
 
     /// Sets the 4x4x4 biome cell containing the specified position relative to the chunk.
@@ -2126,8 +2132,14 @@ pub const World = enum(u32) {
     }
 
     /// Returns the biome at the specified position.
+    /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
     pub fn getBiome(self: World, pos: BlockPos) Biome {
         return abi.call(raw.@"[method]world.get-biome", Biome, .{ abi.borrow(self), pos });
+    }
+
+    /// Returns the actual network ID, including custom biomes, when loaded.
+    pub fn getBiomeRawId(self: World, pos: BlockPos) ?u8 {
+        return abi.call(raw.@"[method]world.get-biome-raw-id", ?u8, .{ abi.borrow(self), pos });
     }
 
     /// Sets the 4x4x4 biome cell containing the specified position (if the chunk is loaded).
@@ -2297,6 +2309,62 @@ pub const World = enum(u32) {
         return abi.call(raw.@"[method]world.set-chunk-generator", void, .{ abi.borrow(self), generator_id });
     }
 
+    /// Sets a dedicated synchronous worldgen worker module with per-phase vanilla/custom routing.
+    /// It replaces the world's base generator and keeps its overlays.
+    /// Chunks that are already generated keep their terrain. Chunks still generating run their
+    /// remaining phases on the new worker, on top of what earlier phases wrote. Prefer
+    /// `server.create-world-with-worker` for new worlds.
+    /// Waits for the asynchronous host call to finish.
+    pub fn setWorldgenWorker(self: World, wasm_bytes: []const u8, config: []const u8, phases: GeneratorPhases) abi.Result(void, []const u8) {
+        return abi.call(raw.@"[method]world.set-worldgen-worker", abi.Result(void, []const u8), .{ abi.borrow(self), wasm_bytes, config, phases });
+    }
+
+    /// Sets a dedicated synchronous worldgen worker module with per-phase vanilla/custom routing.
+    /// It replaces the world's base generator and keeps its overlays.
+    /// Chunks that are already generated keep their terrain. Chunks still generating run their
+    /// remaining phases on the new worker, on top of what earlier phases wrote. Prefer
+    /// `server.create-world-with-worker` for new worlds.
+    /// Starts the call without waiting for completion.
+    pub fn setWorldgenWorkerAsync(self: World, wasm_bytes: []const u8, config: []const u8, phases: GeneratorPhases) abi.Pending(abi.Result(void, []const u8)) {
+        return abi.start(raw.@"[async-lower][method]world.set-worldgen-worker", abi.Result(void, []const u8), .{ abi.borrow(self), wasm_bytes, config, phases });
+    }
+
+    /// Adds a worldgen worker as an overlay and returns its ID.
+    /// The world's base generator still decides every phase, including vanilla ones. Overlays
+    /// run after it in the phases they pick, lowest `priority` first, ties in the order added.
+    /// Their `run-vanilla` always returns false. Fails on flat worlds.
+    /// Vanilla structures are placed on the base generator's terrain and biomes, not on what
+    /// overlays change. Chunks that are already generated don't get the overlay. Overlays are removed when the
+    /// plugin that added them unloads.
+    /// Waits for the asynchronous host call to finish.
+    pub fn addWorldgenWorker(self: World, priority: i32, wasm_bytes: []const u8, config: []const u8, phases: OverlayPhases) abi.Result(u32, []const u8) {
+        return abi.call(raw.@"[method]world.add-worldgen-worker", abi.Result(u32, []const u8), .{ abi.borrow(self), priority, wasm_bytes, config, phases });
+    }
+
+    /// Adds a worldgen worker as an overlay and returns its ID.
+    /// The world's base generator still decides every phase, including vanilla ones. Overlays
+    /// run after it in the phases they pick, lowest `priority` first, ties in the order added.
+    /// Their `run-vanilla` always returns false. Fails on flat worlds.
+    /// Vanilla structures are placed on the base generator's terrain and biomes, not on what
+    /// overlays change. Chunks that are already generated don't get the overlay. Overlays are removed when the
+    /// plugin that added them unloads.
+    /// Starts the call without waiting for completion.
+    pub fn addWorldgenWorkerAsync(self: World, priority: i32, wasm_bytes: []const u8, config: []const u8, phases: OverlayPhases) abi.Pending(abi.Result(u32, []const u8)) {
+        return abi.start(raw.@"[async-lower][method]world.add-worldgen-worker", abi.Result(u32, []const u8), .{ abi.borrow(self), priority, wasm_bytes, config, phases });
+    }
+
+    /// Removes an overlay this plugin added with `add-worldgen-worker`.
+    /// Waits for the asynchronous host call to finish.
+    pub fn removeWorldgenWorker(self: World, id: u32) abi.Result(void, []const u8) {
+        return abi.call(raw.@"[method]world.remove-worldgen-worker", abi.Result(void, []const u8), .{ abi.borrow(self), id });
+    }
+
+    /// Removes an overlay this plugin added with `add-worldgen-worker`.
+    /// Starts the call without waiting for completion.
+    pub fn removeWorldgenWorkerAsync(self: World, id: u32) abi.Pending(abi.Result(void, []const u8)) {
+        return abi.start(raw.@"[async-lower][method]world.remove-worldgen-worker", abi.Result(void, []const u8), .{ abi.borrow(self), id });
+    }
+
     /// Sets a namespaced custom data value on this world.
     pub fn setCustomData(self: World, namespace: []const u8, key: []const u8, value: NbtTree) void {
         return abi.call(raw.@"[method]world.set-custom-data", void, .{ abi.borrow(self), namespace, key, value });
@@ -2411,6 +2479,37 @@ pub const World = enum(u32) {
     pub fn deinit(self: World) void {
         abi.drop(World, self);
     }
+};
+
+/// Controls how a chunk generation stage is executed.
+pub const PhaseMode = enum(u8) {
+    /// Run vanilla generation directly without invoking the worker.
+    vanilla,
+    /// Delegate to the worker, which may optionally call `chunk.run-vanilla()`.
+    custom,
+    /// Skip this stage completely.
+    skip,
+};
+
+/// Phases a worldgen overlay runs in, after the world's base generator.
+pub const OverlayPhases = packed struct(u8) {
+    biomes: bool = false,
+    noise: bool = false,
+    surface: bool = false,
+    carvers: bool = false,
+    features: bool = false,
+    _: u3 = 0,
+};
+
+/// Per-stage routing configuration for a hybrid chunk generator.
+pub const GeneratorPhases = struct {
+    biomes: PhaseMode,
+    noise: PhaseMode,
+    surface: PhaseMode,
+    carvers: PhaseMode,
+    features: PhaseMode,
+    /// Whether vanilla structure placement runs for this world.
+    vanilla_structures: bool,
 };
 
 /// Generation phase for custom chunk generation.
@@ -2627,404 +2726,412 @@ pub fn getEntityTypeTags(entity_type_name: []const u8) []const []const u8 {
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-id"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-uuid"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-type"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-position"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-world"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-yaw"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-pitch"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-head-yaw"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-body-yaw"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.teleport"(i32, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.teleport"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.teleport-with-rotation"(i32, f64, f64, f64, f32, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.teleport-with-rotation"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-velocity"(i32, f64, f64, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-velocity"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-pose"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-pose"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.set-pose"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-name"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-custom-name"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.clear-custom-name"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-custom-name"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-custom-name-visible"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-custom-name-visible"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-invulnerable"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-invulnerable"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-fire-ticks"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-fire-ticks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-fall-distance"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-fall-distance"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-ticks-lived"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-ticks-lived"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-sneaking"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-sneaking"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-sprinting"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-sprinting"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-swimming"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-swimming"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.set-swimming"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-invisible"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-invisible"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-glowing"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-glowing"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-fall-flying"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-fall-flying"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-silent"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-silent"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.has-gravity"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-has-gravity"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-width"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-height"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-rotation"(i32, f32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-on-ground"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-on-fire"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-on-fire"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.has-visual-fire"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-visual-fire"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-portal-cooldown"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-portal-cooldown"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-remaining-air"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-remaining-air"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-max-air"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-eye-height"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-eye-position"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-nearby-entities"(i32, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-vehicle"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-vehicle"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.set-vehicle"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-passengers"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.add-passenger"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.add-passenger"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.remove-passenger"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.remove-passenger"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.eject-passengers"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.eject-passengers"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-bounding-box"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-in-water"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-in-lava"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-in-water-or-rain"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-valid"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-dead"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-freeze-ticks"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-freeze-ticks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-max-freeze-ticks"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-frozen"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.add-scoreboard-tag"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.remove-scoreboard-tag"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-scoreboard-tags"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.has-scoreboard-tag"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.remove"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.raycast"(i32, f64, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.ray-trace-block"(i32, f64, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.ray-trace-entity"(i32, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-target-entity"(i32, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.remove-custom-data"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.has-custom-data"(i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.as-living"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.as-mob"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-living"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.is-mob"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-item-stack"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-item-stack"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]entity.set-item-stack"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.get-pickup-delay"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]entity.set-pickup-delay"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.as-entity"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.as-mob"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-mob"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-health"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-health"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-max-health"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-max-health"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.heal"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.heal"(i32, f32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.damage"(i32, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.damage"(i32, f32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-dead"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-no-damage-ticks"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-no-damage-ticks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-last-damage"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-last-damage"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-absorption"(i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-absorption"(i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-attribute-value"(i32, i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-attribute-base"(i32, i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-attribute-base"(i32, i32, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.add-attribute-modifier"(i32, i32, i32, i32, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.remove-attribute-modifier"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-attribute-modifiers"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.reset-attribute"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.reset-all-attributes"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-equipment"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-equipment"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.set-equipment"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.clear-equipment"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.add-effect"(i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.add-effect"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.remove-effect"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.has-effect"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-effect"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-active-effects"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.clear-effects"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.clear-effects"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-climbing"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-gliding"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-riptiding"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-sleeping"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.is-blocking"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.swing-hand"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]living-entity.swing-hand"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.get-age"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.set-age"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]living-entity.send-system-message"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.as-entity"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.as-living"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.add-ai-goal"(i32, i32, i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.add-custom-ai-goal"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.clear-ai-goals"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]mob.clear-ai-goals"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-ai-disabled"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.is-ai-disabled"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-target"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.get-target"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.navigate-to-pos"(i32, f64, f64, f64, f64) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.navigate-to-entity"(i32, i32, f64) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.stop-navigation"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.is-navigating"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.has-reached-destination"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-navigation-speed"(i32, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.can-reach"(i32, f64, f64, f64, f32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-pathfinding-malus"(i32, i32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.get-pathfinding-malus"(i32, i32) f32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.look-at"(i32, f64, f64, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.look-at-entity"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.get-mob-data"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-mob-data"(i32, i32, i32, i32, i64, i64, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.set-freeze-ticks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]mob.get-freeze-ticks"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-x"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-z"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-world"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.is-loaded"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.is-force-loaded"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-force-loaded"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-entities"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-inhabited-time"(i32) i64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-inhabited-time"(i32, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-block-state-id"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-block-state"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-block-state"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-block"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-block"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-block-by-id"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-biome"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-biome"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-block-entity"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-top-block-y"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-sky-light"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-block-light"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.remove-custom-data"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk.has-custom-data"(i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-center-x"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-center-z"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-center"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-center"(i32, f64, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-diameter"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-size"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-diameter"(i32, f64, i32, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-size"(i32, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-size-transition"(i32, f64, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-target-diameter"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-target-speed"(i32) i64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-warning-distance"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-warning-distance"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-warning-delay"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-warning-delay"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-warning-time"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-warning-time"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-damage-buffer"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-damage-buffer"(i32, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-damage-amount"(i32) f64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-damage-amount"(i32, f64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.contains"(i32, f64, f64) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.contains-pos"(i32, f64, f64, f64) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.get-max-center-coordinate"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.set-max-center-coordinate"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world-border.reset"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-uuid"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-seed"(i32) i64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-border"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-world-border"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-chunk"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-loaded-chunks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-loaded-chunk-count"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-chunk-loaded"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-chunk-generated"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.is-chunk-generated"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.load-chunk"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.load-chunk"(i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-chunk-at-async"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.get-chunk-at-async"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.delete-chunk"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.delete-chunk"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-chunk-force-loaded"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-chunk-force-loaded"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-force-loaded-chunks"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-state-id"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-state"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block-state"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-block-state"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.break-block"(i32, i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.break-block"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.break-block-as"(i32, i32, i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.break-block-as"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.break-block-naturally"(i32, i32, i32, i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.break-block-naturally"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-drops"(i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.get-block-drops"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-preferred-tool"(i32, i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.is-preferred-tool"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-id"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-block"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block-by-id"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-block-by-id"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block-by-name"(i32, i32, i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-block-by-name"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-time-of-day"(i32) i64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-time-of-day"(i32, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-world-age"(i32) i64;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-dimension"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-spawn-location"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-spawn-location"(i32, i32, i32, i32, f32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-top-block-y"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-motion-blocking-height"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-raining"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-raining"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-raining"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.is-thundering"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-thundering"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.set-thundering"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-weather-duration"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-weather-duration"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-thunder-duration"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-thunder-duration"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-clear-weather-duration"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-clear-weather-duration"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.broadcast-system-message"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-scoreboard"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.play-sound"(i32, i32, i32, f64, f64, f64, f32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.play-custom-sound"(i32, i32, i32, i32, f64, f64, f64, f32, f32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-particle"(i32, i32, f64, f64, f64, f64, f64, f64, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.create-explosion"(i32, f64, f64, f64, f32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.create-explosion"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-sea-level"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-min-y"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-max-y"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-height"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-logical-height"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-sky-light"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-sky-light"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-light"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block-light"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-biome"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-biome"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-entity"(i32, i32, f64, f64, f64) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.spawn-entity"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.drop-item"(i32, f64, f64, f64, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.drop-item"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.drop-item-naturally"(i32, f64, f64, f64, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.drop-item-naturally"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.drop-stack"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.drop-stack"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-experience-orb"(i32, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.spawn-experience-orb"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-entities"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-entity-by-id"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-entity-by-uuid"(i32, i64, i64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-entities-in-box"(i32, f64, f64, f64, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.strike-lightning"(i32, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.strike-lightning"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.ray-trace-blocks"(i32, f64, f64, f64, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.ray-trace-block"(i32, f64, f64, f64, f64, f64, f64, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.ray-trace-entity"(i32, f64, f64, f64, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.ray-trace-entities"(i32, f64, f64, f64, f64, f64, f64, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-entity"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-block-entity-nbt"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-block-entity-nbt"(i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-name"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.save"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.save"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-chunk-generator"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.remove-custom-data"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.has-custom-data"(i32, i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-game-rule"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-game-rule"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-world-age"(i32, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-difficulty"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.set-difficulty"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.get-heightmap-height"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.remove-block-entity"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.play-sound-with-seed"(i32, i32, i32, f64, f64, f64, f32, f32, i64) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-particle-raw"(i32, i32, i32, f64, f64, f64, f64, f64, f64, f32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-entity-with-uuid"(i32, i32, f64, f64, f64, i64, i64, f32, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.spawn-entity-with-uuid"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-item-with-uuid"(i32, f64, f64, f64, i32, i64, i64, f32, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.spawn-item-with-uuid"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]world.spawn-experience-orb-with-uuid"(i32, f64, f64, f64, i32, i64, i64, f32, f32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[async-lower][method]world.spawn-experience-orb-with-uuid"(i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.get-x"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.get-z"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.get-min-y"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.get-height"(i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.set-block-state-id"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.get-block-state-id"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.fill-layer"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.fill-range"(i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.fill-cuboid"(i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.set-biome"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[method]chunk-buffer.fill-biome"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"resolve-block-state"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"block-state-to-info"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-by-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-by-name"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-all-blocks"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-all-block-names"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-count"() i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-state-count"() i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-states-for-block"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-states-for-block-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-state-ids-for-block-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-properties"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-from-state-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-from-state"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-default-state-from-block"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-default-state-from-block-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-state-by-id"(i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"is-block-in-tag"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"is-block-id-in-tag"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-blocks-in-tag"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-ids-in-tag"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-block-tags"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"is-entity-type-in-tag"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-entity-types-in-tag"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"get-entity-type-tags"(i32, i32, i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]entity"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]living-entity"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]mob"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]chunk"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]world-border"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]world"(i32) void;
-    extern "pumpkin:plugin/world@0.2.0" fn @"[resource-drop]chunk-buffer"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-id"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-uuid"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-type"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-position"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-world"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-yaw"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-pitch"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-head-yaw"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-body-yaw"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.teleport"(i32, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.teleport"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.teleport-with-rotation"(i32, f64, f64, f64, f32, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.teleport-with-rotation"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-velocity"(i32, f64, f64, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-velocity"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-pose"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-pose"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.set-pose"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-name"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-custom-name"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.clear-custom-name"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-custom-name"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-custom-name-visible"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-custom-name-visible"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-invulnerable"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-invulnerable"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-fire-ticks"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-fire-ticks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-fall-distance"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-fall-distance"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-ticks-lived"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-ticks-lived"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-sneaking"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-sneaking"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-sprinting"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-sprinting"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-swimming"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-swimming"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.set-swimming"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-invisible"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-invisible"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-glowing"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-glowing"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-fall-flying"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-fall-flying"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-silent"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-silent"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.has-gravity"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-has-gravity"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-width"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-height"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-rotation"(i32, f32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-on-ground"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-on-fire"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-on-fire"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.has-visual-fire"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-visual-fire"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-portal-cooldown"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-portal-cooldown"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-remaining-air"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-remaining-air"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-max-air"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-eye-height"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-eye-position"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-nearby-entities"(i32, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-vehicle"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-vehicle"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.set-vehicle"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-passengers"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.add-passenger"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.add-passenger"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.remove-passenger"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.remove-passenger"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.eject-passengers"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.eject-passengers"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-bounding-box"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-in-water"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-in-lava"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-in-water-or-rain"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-valid"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-dead"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-freeze-ticks"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-freeze-ticks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-max-freeze-ticks"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-frozen"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.add-scoreboard-tag"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.remove-scoreboard-tag"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-scoreboard-tags"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.has-scoreboard-tag"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.remove"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.raycast"(i32, f64, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.ray-trace-block"(i32, f64, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.ray-trace-entity"(i32, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-target-entity"(i32, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.remove-custom-data"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.has-custom-data"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.as-living"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.as-mob"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-living"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.is-mob"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-item-stack"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-item-stack"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]entity.set-item-stack"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.get-pickup-delay"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]entity.set-pickup-delay"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.as-entity"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.as-mob"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-mob"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-health"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-health"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-max-health"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-max-health"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.heal"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.heal"(i32, f32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.damage"(i32, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.damage"(i32, f32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-dead"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-no-damage-ticks"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-no-damage-ticks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-last-damage"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-last-damage"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-absorption"(i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-absorption"(i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-attribute-value"(i32, i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-attribute-base"(i32, i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-attribute-base"(i32, i32, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.add-attribute-modifier"(i32, i32, i32, i32, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.remove-attribute-modifier"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-attribute-modifiers"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.reset-attribute"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.reset-all-attributes"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-equipment"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-equipment"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.set-equipment"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.clear-equipment"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.add-effect"(i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.add-effect"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.remove-effect"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.has-effect"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-effect"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-active-effects"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.clear-effects"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.clear-effects"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-climbing"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-gliding"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-riptiding"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-sleeping"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.is-blocking"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.swing-hand"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]living-entity.swing-hand"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.get-age"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.set-age"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]living-entity.send-system-message"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.as-entity"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.as-living"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.add-ai-goal"(i32, i32, i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.add-custom-ai-goal"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.clear-ai-goals"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]mob.clear-ai-goals"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-ai-disabled"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.is-ai-disabled"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-target"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.get-target"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.navigate-to-pos"(i32, f64, f64, f64, f64) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.navigate-to-entity"(i32, i32, f64) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.stop-navigation"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.is-navigating"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.has-reached-destination"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-navigation-speed"(i32, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.can-reach"(i32, f64, f64, f64, f32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-pathfinding-malus"(i32, i32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.get-pathfinding-malus"(i32, i32) f32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.look-at"(i32, f64, f64, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.look-at-entity"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.get-mob-data"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-mob-data"(i32, i32, i32, i32, i64, i64, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.set-freeze-ticks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]mob.get-freeze-ticks"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-x"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-z"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-world"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.is-loaded"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.is-force-loaded"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-force-loaded"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-entities"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-inhabited-time"(i32) i64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-inhabited-time"(i32, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-block-state-id"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-block-state"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-block-state"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-block"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-block"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-block-by-id"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-biome"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-biome-raw-id"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-biome"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-block-entity"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-top-block-y"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-sky-light"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-block-light"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.remove-custom-data"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk.has-custom-data"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-center-x"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-center-z"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-center"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-center"(i32, f64, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-diameter"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-size"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-diameter"(i32, f64, i32, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-size"(i32, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-size-transition"(i32, f64, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-target-diameter"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-target-speed"(i32) i64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-warning-distance"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-warning-distance"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-warning-delay"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-warning-delay"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-warning-time"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-warning-time"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-damage-buffer"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-damage-buffer"(i32, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-damage-amount"(i32) f64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-damage-amount"(i32, f64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.contains"(i32, f64, f64) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.contains-pos"(i32, f64, f64, f64) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.get-max-center-coordinate"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.set-max-center-coordinate"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world-border.reset"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-uuid"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-seed"(i32) i64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-border"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-world-border"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-chunk"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-loaded-chunks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-loaded-chunk-count"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-chunk-loaded"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-chunk-generated"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.is-chunk-generated"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.load-chunk"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.load-chunk"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-chunk-at-async"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.get-chunk-at-async"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.delete-chunk"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.delete-chunk"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-chunk-force-loaded"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-chunk-force-loaded"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-force-loaded-chunks"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-state-id"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-state"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block-state"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-block-state"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.break-block"(i32, i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.break-block"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.break-block-as"(i32, i32, i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.break-block-as"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.break-block-naturally"(i32, i32, i32, i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.break-block-naturally"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-drops"(i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.get-block-drops"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-preferred-tool"(i32, i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.is-preferred-tool"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-id"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-block"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block-by-id"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-block-by-id"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block-by-name"(i32, i32, i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-block-by-name"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-time-of-day"(i32) i64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-time-of-day"(i32, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-world-age"(i32) i64;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-dimension"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-spawn-location"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-spawn-location"(i32, i32, i32, i32, f32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-top-block-y"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-motion-blocking-height"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-raining"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-raining"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-raining"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.is-thundering"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-thundering"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-thundering"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-weather-duration"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-weather-duration"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-thunder-duration"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-thunder-duration"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-clear-weather-duration"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-clear-weather-duration"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.broadcast-system-message"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-scoreboard"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.play-sound"(i32, i32, i32, f64, f64, f64, f32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.play-custom-sound"(i32, i32, i32, i32, f64, f64, f64, f32, f32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-particle"(i32, i32, f64, f64, f64, f64, f64, f64, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.create-explosion"(i32, f64, f64, f64, f32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.create-explosion"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-sea-level"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-min-y"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-max-y"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-height"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-logical-height"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-sky-light"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-sky-light"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-light"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block-light"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-biome"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-biome-raw-id"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-biome"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-entity"(i32, i32, f64, f64, f64) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.spawn-entity"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.drop-item"(i32, f64, f64, f64, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.drop-item"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.drop-item-naturally"(i32, f64, f64, f64, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.drop-item-naturally"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.drop-stack"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.drop-stack"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-experience-orb"(i32, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.spawn-experience-orb"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-entities"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-entity-by-id"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-entity-by-uuid"(i32, i64, i64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-entities-in-box"(i32, f64, f64, f64, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.strike-lightning"(i32, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.strike-lightning"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.ray-trace-blocks"(i32, f64, f64, f64, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.ray-trace-block"(i32, f64, f64, f64, f64, f64, f64, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.ray-trace-entity"(i32, f64, f64, f64, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.ray-trace-entities"(i32, f64, f64, f64, f64, f64, f64, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-entity"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-block-entity-nbt"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-block-entity-nbt"(i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-name"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.save"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.save"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-chunk-generator"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-worldgen-worker"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.set-worldgen-worker"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.add-worldgen-worker"(i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.add-worldgen-worker"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.remove-worldgen-worker"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.remove-worldgen-worker"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-custom-data"(i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-custom-data"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.remove-custom-data"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.has-custom-data"(i32, i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-game-rule"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-game-rule"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-world-age"(i32, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-difficulty"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.set-difficulty"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.get-heightmap-height"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.remove-block-entity"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.play-sound-with-seed"(i32, i32, i32, f64, f64, f64, f32, f32, i64) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-particle-raw"(i32, i32, i32, f64, f64, f64, f64, f64, f64, f32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-entity-with-uuid"(i32, i32, f64, f64, f64, i64, i64, f32, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.spawn-entity-with-uuid"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-item-with-uuid"(i32, f64, f64, f64, i32, i64, i64, f32, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.spawn-item-with-uuid"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]world.spawn-experience-orb-with-uuid"(i32, f64, f64, f64, i32, i64, i64, f32, f32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[async-lower][method]world.spawn-experience-orb-with-uuid"(i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.get-x"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.get-z"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.get-min-y"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.get-height"(i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.set-block-state-id"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.get-block-state-id"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.fill-layer"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.fill-range"(i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.fill-cuboid"(i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.set-biome"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[method]chunk-buffer.fill-biome"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"resolve-block-state"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"block-state-to-info"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-by-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-by-name"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-all-blocks"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-all-block-names"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-count"() i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-state-count"() i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-states-for-block"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-states-for-block-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-state-ids-for-block-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-properties"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-from-state-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-from-state"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-default-state-from-block"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-default-state-from-block-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-state-by-id"(i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"is-block-in-tag"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"is-block-id-in-tag"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-blocks-in-tag"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-ids-in-tag"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-block-tags"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"is-entity-type-in-tag"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-entity-types-in-tag"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"get-entity-type-tags"(i32, i32, i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]entity"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]living-entity"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]mob"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]chunk"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]world-border"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]world"(i32) void;
+    extern "pumpkin:plugin/world@0.2.1" fn @"[resource-drop]chunk-buffer"(i32) void;
 };

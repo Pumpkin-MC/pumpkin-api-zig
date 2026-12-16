@@ -28,6 +28,6 @@ pub fn loadTranslations(namespace: []const u8, json: []const u8, locale: Locale)
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/i18n@0.2.0" fn translate(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/i18n@0.2.0" fn @"load-translations"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/i18n@0.2.1" fn translate(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/i18n@0.2.1" fn @"load-translations"(i32, i32, i32, i32, i32) void;
 };

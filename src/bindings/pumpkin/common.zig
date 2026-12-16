@@ -6,7 +6,7 @@ pub const InexpressibleHostType = enum(u8) {
 };
 
 /// Serialized text component as a postcard byte array.
-/// @deprecated Use the text-component resource from the text interface instead.
+/// Use the text-component resource from the text interface instead.
 pub const RawTextComponent = []const u8;
 
 /// Represents one entry in an NBT compound tag.

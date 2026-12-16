@@ -116,18 +116,18 @@ pub const DatapackManager = enum(u32) {
 };
 
 const raw = struct {
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.list-all-packs"(i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.list-enabled-packs"(i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.list-available-packs"(i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.get-pack"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.is-enabled"(i32, i32, i32) i32;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.enable-pack"(i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[async-lower][method]datapack-manager.enable-pack"(i32, i32) i32;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.disable-pack"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[async-lower][method]datapack-manager.disable-pack"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.reload"(i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[async-lower][method]datapack-manager.reload"(i32, i32) i32;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[method]datapack-manager.execute-function"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[async-lower][method]datapack-manager.execute-function"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/datapack@0.2.0" fn @"[resource-drop]datapack-manager"(i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.list-all-packs"(i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.list-enabled-packs"(i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.list-available-packs"(i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.get-pack"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.is-enabled"(i32, i32, i32) i32;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.enable-pack"(i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[async-lower][method]datapack-manager.enable-pack"(i32, i32) i32;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.disable-pack"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[async-lower][method]datapack-manager.disable-pack"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.reload"(i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[async-lower][method]datapack-manager.reload"(i32, i32) i32;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[method]datapack-manager.execute-function"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[async-lower][method]datapack-manager.execute-function"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/datapack@0.2.1" fn @"[resource-drop]datapack-manager"(i32) void;
 };

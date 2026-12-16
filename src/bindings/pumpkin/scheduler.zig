@@ -31,7 +31,7 @@ pub fn cancelTask(task_id: u32) void {
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/scheduler@0.2.0" fn @"schedule-delayed-task"(i32, i64) i32;
-    extern "pumpkin:plugin/scheduler@0.2.0" fn @"schedule-repeating-task"(i32, i64, i64) i32;
-    extern "pumpkin:plugin/scheduler@0.2.0" fn @"cancel-task"(i32) void;
+    extern "pumpkin:plugin/scheduler@0.2.1" fn @"schedule-delayed-task"(i32, i64) i32;
+    extern "pumpkin:plugin/scheduler@0.2.1" fn @"schedule-repeating-task"(i32, i64, i64) i32;
+    extern "pumpkin:plugin/scheduler@0.2.1" fn @"cancel-task"(i32) void;
 };

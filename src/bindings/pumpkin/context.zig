@@ -135,16 +135,16 @@ pub const Context = enum(u32) {
 };
 
 const raw = struct {
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.register-event"(i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.register-command"(i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[async-lower][method]context.register-command"(i32, i32, i32, i32) i32;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.reload-commands-for-everyone"(i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[async-lower][method]context.reload-commands-for-everyone"(i32) i32;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.register-permission"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.register-java-versions"(i32, i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.register-bedrock-versions"(i32, i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.get-data-folder"(i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.get-server"(i32) i32;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[method]context.get-marketplace-metadata"(i32, i32) void;
-    extern "pumpkin:plugin/context@0.2.0" fn @"[resource-drop]context"(i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.register-event"(i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.register-command"(i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[async-lower][method]context.register-command"(i32, i32, i32, i32) i32;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.reload-commands-for-everyone"(i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[async-lower][method]context.reload-commands-for-everyone"(i32) i32;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.register-permission"(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.register-java-versions"(i32, i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.register-bedrock-versions"(i32, i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.get-data-folder"(i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.get-server"(i32) i32;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[method]context.get-marketplace-metadata"(i32, i32) void;
+    extern "pumpkin:plugin/context@0.2.1" fn @"[resource-drop]context"(i32) void;
 };

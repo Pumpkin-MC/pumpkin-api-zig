@@ -21,6 +21,6 @@ pub fn logTracing(event: []const u8) void {
 }
 
 const raw = struct {
-    extern "pumpkin:plugin/logging@0.2.0" fn log(i32, i32, i32) void;
-    extern "pumpkin:plugin/logging@0.2.0" fn @"log-tracing"(i32, i32) void;
+    extern "pumpkin:plugin/logging@0.2.1" fn log(i32, i32, i32) void;
+    extern "pumpkin:plugin/logging@0.2.1" fn @"log-tracing"(i32, i32) void;
 };
